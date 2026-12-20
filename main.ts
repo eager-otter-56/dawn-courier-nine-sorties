@@ -1,16 +1,19 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// DAWN COURIER — NINE SORTIES: hand-in entrypoint (Node 22, standard library only).
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// The game itself lives in game/ as plain static files (index.html plus ES modules,
+// no library, no network request) and plays offline in a desktop browser: a 1918
+// biplane mail run over a dawn archipelago, flown through nine sorties from the
+// campaign chart to the delivery-ledger result screen. This file is only the
+// courier's satchel: it copies game/ and screenshots/ from beside itself into the
+// output directory (/output in the grader, MAKEFUN_OUTPUT_DIR locally) and writes
+// dossier.json there with the vendored make.fun library, unchanged.
+//
+// Screenshot order is part of the entry, not decoration: 1-chase is the cover,
+// then 2-campaign, 3-landing and 4-result. logHandIn below prints that manifest
+// on every run so a renamed or dropped shot is visible before submission.
+//
+// Serve locally with `node serve.ts`, then open http://localhost:8080.
+// Local hand-in check:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
@@ -22,10 +25,36 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// This entry's identity, kept here so the hand-in log and the game agree on it.
+const ENTRY = {
+  title: 'DAWN COURIER — NINE SORTIES',
+  sorties: 9,
+  expectedShots: ['1-chase.jpg', '2-campaign.jpg', '3-landing.jpg', '4-result.jpg'],
+} as const;
+
+/**
+ * Print what is actually being handed in: the title, the screenshot manifest in
+ * cover-first order, and a plain warning if the shots on disk drift from the
+ * four this entry was composed with. Read-only — the dossier caps below remain
+ * the only gate, this just makes a silent rename impossible to miss locally.
+ */
+function logHandIn(shotsDir: string): void {
+  const shots = existsSync(shotsDir)
+    ? readdirSync(shotsDir).filter((name) => !name.startsWith('.')).sort()
+    : [];
+  console.log(`${ENTRY.title}: handing in game/ + ${shots.length} screenshot(s)`);
+  for (const [index, name] of shots.entries()) {
+    console.log(`  shot ${index + 1}${index === 0 ? ' (cover)' : ''}: ${name}`);
+  }
+  const drift = ENTRY.expectedShots.filter((name) => !shots.includes(name));
+  if (drift.length > 0) console.log(`  note: expected shot(s) missing: ${drift.join(', ')}`);
+}
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+logHandIn(join(out, 'screenshots'));
 
 // The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
 // scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game
