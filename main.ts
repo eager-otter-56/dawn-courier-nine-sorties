@@ -27,7 +27,7 @@ const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // This entry's identity, kept here so the hand-in log and the game agree on it.
 const ENTRY = {
-  title: 'DAWN COURIER — NINE SORTIES',
+  title: 'DAWN COURIER — TEAR HER, SHE FLIES FASTER',
   sorties: 9,
   expectedShots: ['1-chase.jpg', '2-campaign.jpg', '3-landing.jpg', '4-hangar.jpg'],
 } as const;

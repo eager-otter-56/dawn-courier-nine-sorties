@@ -126,10 +126,13 @@ function cellColor(wx, wy, h, depth) {
   if (h < 1.5) { // teal water, dawn glitter cells
     const spark = hash2(Math.floor(wx / 26), Math.floor(wy / 26));
     c = mixc([24, 96, 110], [38, 138, 146], hash2(Math.floor(wx / 300), Math.floor(wy / 300)));
-    if (spark > 0.84) c = mixc(c, [255, 220, 160], Math.min(0.7, (spark - 0.84) * 4.5));
+    if (spark > 0.8) c = mixc(c, [255, 224, 168], Math.min(0.8, (spark - 0.8) * 4.2));
+    // dawn reflection lane running east from the harbour mouth
+    const lane = Math.exp(-Math.pow((wy + 340) / 260, 2)) * (wx > 1500 ? 1 : 0.35);
+    if (lane > 0.25 && spark > 0.55) c = mixc(c, [255, 206, 140], lane * 0.45);
     if (spark < 0.06) c = mixc(c, [16, 70, 92], 0.6);
   } else if (h < 4.5) c = [222, 198, 150]; // sand
-  else if (h > 102) c = mixc([128, 124, 112], [196, 190, 178], clamp((h - 102) / 60, 0, 1));
+  else if (h > 102) c = mixc([112, 126, 92], [168, 166, 132], clamp((h - 102) / 60, 0, 1));
   else {
     // irregular hedged fields: warped cells, dark hedge borders
     const cx = Math.floor((wx + 110 * Math.sin(wy * 0.0016)) / 215);
@@ -156,8 +159,8 @@ function cellColor(wx, wy, h, depth) {
 
 export function drawTerrain(ctx, st, cam) {
   const depths = [];
-  for (let d = 55; d < 4700; d *= 1.17) depths.push(d);
-  const cols = 40;
+  for (let d = 48; d < 5200; d *= 1.145) depths.push(d);
+  const cols = 56;
   // precompute grid points row by row, far to near
   const rows = depths.map((d) => {
     const pts = [];
@@ -198,12 +201,12 @@ export function drawTerrain(ctx, st, cam) {
 // ---- placed objects --------------------------------------------------------
 const rng = mulberry(1918);
 const HOUSES = [];
-for (let i = 0; i < 120; i++) {
+for (let i = 0; i < 240; i++) {
   const x = TOWN.x + (rng() - 0.5) * 760, y = TOWN.y + (rng() - 0.5) * 430;
   if (groundHeight(x, y) > 3) HOUSES.push({ x, y, w: 17 + rng() * 15, h: 11 + rng() * 9, tone: rng() });
 }
 const TREES = [];
-for (let i = 0; i < 900 && TREES.length < 340; i++) {
+for (let i = 0; i < 1600 && TREES.length < 560; i++) {
   const x = -3200 + rng() * 6400, y = -2200 + rng() * 4400;
   const h = groundHeight(x, y);
   const nearStrip = Math.abs(y - RUNWAY.y) < 175 && x > 300 && x < 2100;
@@ -360,6 +363,51 @@ export function drawObjects(ctx, st, cam) {
     ctx.lineTo(p.x + 270 * s, p.y - h + 20 * s + beam * 90 * s);
     ctx.closePath(); ctx.fill();
   });
+  // church spire over the town roofs
+  add(TOWN.x - 120, TOWN.y + 60, groundHeight(TOWN.x - 120, TOWN.y + 60), (p) => {
+    const s = p.scale; if (s < 0.05) return;
+    ctx.fillStyle = "#e8dcc4"; ctx.fillRect(p.x - 9 * s, p.y - 34 * s, 18 * s, 34 * s);
+    ctx.fillStyle = "#4a5a6e";
+    ctx.beginPath(); ctx.moveTo(p.x - 11 * s, p.y - 34 * s); ctx.lineTo(p.x, p.y - 74 * s);
+    ctx.lineTo(p.x + 11 * s, p.y - 34 * s); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#ffca7a"; ctx.fillRect(p.x - 3 * s, p.y - 26 * s, 6 * s, 12 * s);
+  });
+  // harbour cranes + pier piles along the inlet
+  for (const [cx, cy] of [[1960, -120], [2140, -470], [1820, -560]]) {
+    add(cx, cy, 2, (p) => {
+      const s = p.scale; if (s < 0.04) return;
+      ctx.strokeStyle = "#3c3430"; ctx.lineWidth = Math.max(1, 3 * s);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - 62 * s);
+      ctx.lineTo(p.x + 48 * s, p.y - 74 * s); ctx.stroke();
+      ctx.lineWidth = Math.max(0.8, 1.6 * s);
+      ctx.beginPath(); ctx.moveTo(p.x + 44 * s, p.y - 73 * s); ctx.lineTo(p.x + 44 * s, p.y - 34 * s); ctx.stroke();
+      ctx.fillStyle = "#7d5a38"; ctx.fillRect(p.x + 38 * s, p.y - 34 * s, 12 * s, 10 * s);
+    });
+  }
+  // the 06:39 train at Port Aube station, steam up — it will not wait
+  add(1560, -470, groundHeight(1560, -470), (p) => {
+    const s = p.scale; if (s < 0.04) return;
+    ctx.fillStyle = "#dcc7a8"; ctx.fillRect(p.x - 70 * s, p.y - 26 * s, 64 * s, 26 * s); // station house
+    ctx.fillStyle = "#7d4a34";
+    ctx.beginPath(); ctx.moveTo(p.x - 74 * s, p.y - 26 * s); ctx.lineTo(p.x - 38 * s, p.y - 42 * s);
+    ctx.lineTo(p.x - 2 * s, p.y - 26 * s); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#2e2e36"; // locomotive + tender + two coaches
+    ctx.fillRect(p.x + 6 * s, p.y - 20 * s, 46 * s, 15 * s);
+    ctx.fillRect(p.x + 40 * s, p.y - 30 * s, 12 * s, 12 * s);
+    ctx.fillRect(p.x + 56 * s, p.y - 18 * s, 30 * s, 13 * s);
+    ctx.fillStyle = "#5d4030";
+    ctx.fillRect(p.x + 90 * s, p.y - 19 * s, 42 * s, 14 * s);
+    ctx.fillRect(p.x + 136 * s, p.y - 19 * s, 42 * s, 14 * s);
+    ctx.fillStyle = "#ffca7a";
+    for (let i = 0; i < 6; i++) ctx.fillRect(p.x + (96 + i * 14) * s, p.y - 15 * s, 6 * s, 6 * s);
+    for (let i = 0; i < 5; i++) { // steam plume drifting west
+      const t = ((st.time * 0.24 + i / 5) % 1);
+      ctx.fillStyle = `rgba(245,240,232,${0.55 * (1 - t)})`;
+      ctx.beginPath();
+      ctx.ellipse(p.x + (46 - t * 70) * s, p.y - (38 + t * 34) * s, (7 + t * 17) * s, (5 + t * 11) * s, 0, 0, 7);
+      ctx.fill();
+    }
+  });
   items.sort((a, b) => b.p.depth - a.p.depth);
   for (const it of items) it.draw(it.p);
   drawAltStrip(ctx, cam);
@@ -396,5 +444,44 @@ export function drawClouds(ctx, st, cam) {
     ctx.beginPath();
     ctx.moveTo(bx - 9, by - flap); ctx.quadraticCurveTo(bx, by + 3, bx, by);
     ctx.quadraticCurveTo(bx, by + 3, bx + 9, by - flap); ctx.stroke();
+  }
+}
+
+// Squall line: a dark rain bank on the western horizon with slanted
+// rain shafts and whitecap flecks — the weather variant that makes
+// storm sorties read different from the calm dawn run.
+export function drawSquall(ctx, st, cam) {
+  // squall bank anchored on the left horizon, dawn breaking right:
+  // layered soft ellipses, no hard rectangle edge
+  const cx = 300 - ((st.hdg % 360) / 360) * 70;
+  const horizon = cam.horizon;
+  for (const [ox, oy, rx, ry, a] of [
+    [-260, -150, 330, 92, 0.5], [-90, -178, 300, 104, 0.62], [90, -158, 260, 88, 0.5],
+    [-180, -104, 300, 76, 0.55], [30, -112, 250, 70, 0.45], [-40, -210, 220, 72, 0.55],
+  ]) {
+    const g = ctx.createRadialGradient(cx + ox, horizon + oy, 10, cx + ox, horizon + oy, rx);
+    g.addColorStop(0, `rgba(44,52,78,${a})`);
+    g.addColorStop(0.7, `rgba(58,66,94,${a * 0.55})`);
+    g.addColorStop(1, "rgba(70,80,104,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(cx + ox, horizon + oy, rx, ry, 0, 0, 7); ctx.fill();
+  }
+  // rain shafts slanting under the bank, fading eastward
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 52; i++) {
+    const rx = cx - 430 + hash2(i, 77) * 760;
+    const fade = Math.max(0, 1 - (rx - (cx - 430)) / 760);
+    const ry = horizon - 92 + hash2(i, 78) * 110;
+    const len = 40 + hash2(i, 79) * 62;
+    ctx.strokeStyle = `rgba(198,216,234,${0.36 * fade})`;
+    ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - len * 0.34, ry + len); ctx.stroke();
+  }
+  // whitecaps under the squall
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < 24; i++) {
+    const wx = cx - 420 + hash2(i, 91) * 700;
+    const wy = horizon + 118 + hash2(i, 92) * 140;
+    ctx.strokeStyle = `rgba(240,246,250,${0.42 * Math.max(0, 1 - (wx - cx + 420) / 700)})`;
+    ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(wx + 16 + hash2(i, 93) * 22, wy - 2); ctx.stroke();
   }
 }

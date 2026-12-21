@@ -1,13 +1,14 @@
-// DAWN COURIER — NINE SORTIES. A 1918 biplane mail flight over a dawn
-// archipelago: nine selectable sorties, twelve refits that change the
-// flight model, eighteen feats, golden rings, a parachute mail drop,
-// a rival mail plane, an observation balloon, thermals, a route
+// DAWN COURIER. A 1918 biplane mail flight over a dawn archipelago:
+// 24 sorties in 12 job types, 4 selectable aircraft, 18 refits that
+// change the flight model, 30 feats, delivery gates (sack-drop marks,
+// thermal columns, beacon and rival race gates), a parachute mail
+// drop, a rival mail plane, an observation balloon, squalls, a route
 // decision with fuel maths, and a train that will not wait.
-// Screens: campaign chart -> flight (chase/cockpit) -> result ledger.
-// Deterministic screenshot scenes: ?shot=chase|campaign|landing|result
+// Screens: campaign chart -> flight (chase/cockpit) -> result -> hangar.
+// Deterministic screenshot scenes: ?shot=chase|campaign|landing|hangar
 
-import { SORTIES, REFITS, FEATS, BORROWABLE, RUN, TAKEOFF_SEC, tearStats, fmtClock, fmtDur } from "./data.js";
-import { drawSky, drawTerrain, drawObjects, drawClouds, makeCamera, project, groundHeight, RUNWAY, ALT_STRIP, DROP_ZONE } from "./world.js";
+import { SORTIES, AIRCRAFT, REFITS, FEATS, BORROWABLE, GATE_KINDS, RUN, TAKEOFF_SEC, tearStats, fmtClock, fmtDur } from "./data.js";
+import { drawSky, drawTerrain, drawObjects, drawClouds, drawSquall, makeCamera, project, groundHeight, RUNWAY, ALT_STRIP, DROP_ZONE } from "./world.js";
 import { drawBiplane, drawCockpit, drawRing, drawBalloon, drawThermal, drawSack } from "./plane.js";
 import { drawHUD, drawCampaign, drawResult, drawHangar, drawDecisionCard, drawHelp } from "./hud.js";
 import { ensureAudio, updateAudio, setMuted, sfx } from "./audio.js";
@@ -27,12 +28,13 @@ const THERMALS = [{ x: 0, y: 220 }, { x: 980, y: -60 }, { x: -760, y: 480 }];
 
 function makeRings(sortie) {
   const pts = [];
-  for (let i = 0; i < sortie.rings; i++) {
-    const t = sortie.rings === 1 ? 0 : (i / (sortie.rings - 1)) * 7;
+  for (let i = 0; i < sortie.gates; i++) {
+    const t = sortie.gates === 1 ? 0 : (i / (sortie.gates - 1)) * 7;
     const a = ROUTE[Math.floor(t)], b = ROUTE[Math.min(7, Math.floor(t) + 1)];
     const f = t - Math.floor(t);
     pts.push({
-      n: i + 1, x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f,
+      n: i + 1, kind: GATE_KINDS[i % GATE_KINDS.length],
+      x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f,
       z: a[2] + (b[2] - a[2]) * f, done: false, score: 0, dist: 0,
     });
   }
@@ -41,9 +43,9 @@ function makeRings(sortie) {
 
 const st = {
   screen: "campaign", view: "chase", paused: false, help: false, muted: false,
-  sortie: SORTIES[3], rings: [], ringIdx: 0, stamps: 1240,
+  sortie: SORTIES[3], aircraft: AIRCRAFT[0], rings: [], ringIdx: 0, stamps: 1240,
   owned: new Set(["prop", "compass", "scarf"]), borrowed: new Set(), headline: "", headlineT: 0,
-  feats: new Set(["First Delivery", "Ring Threader", "Thermal Rider",
+  feats: new Set(["First Delivery", "Gate Threader", "Thermal Rider",
     "Balloon Slalom", "Rival Outrun", "Dawn Patrol", "Crosswind Landing"]),
   x: -1650, y: 700, alt: 330, hdg: 78, pitch: 2, roll: 0, speed: 112, vspeed: 0,
   throttle: 0.72, rpm: 1180, fuel: 180, fuelCap: 180, damage: 0, cargoKg: 24,
@@ -52,7 +54,7 @@ const st = {
   wind: 6, windDir: "NW", gust: 0.6, thermal: 0, banner: "", radio: "", warning: "",
   log: [], time: 0, decision: false, goAround: false, result: null, trace: [], ringTimes: [],
   rival: { x: 64, y: 62, z: 378, hdg: 74, t: 0 }, balloon: { x: 628, y: 817, z: 472 },
-  mods: {}, hdgName: "E",
+  mods: {}, hdgName: "E", squall: 0,
 };
 st.rings = makeRings(st.sortie);
 
@@ -64,6 +66,7 @@ function computeMods() {
       else m[k] *= v;
     }
   };
+  apply(st.aircraft.mods);
   for (const r of REFITS) if (st.owned.has(r.id)) apply(r.mods);
   for (const b of BORROWABLE) if (st.borrowed.has(b.id)) apply(b.mods);
   st.mods = m;
@@ -87,6 +90,7 @@ function startSortie() {
   st.trainClock = fmtClock(TAKEOFF_SEC + s.deadlineMin * 60);
   st.trainLeft = s.deadlineMin * 60;
   st.wind = s.wind; st.gust = s.gust; st.score = 0; st.chain = 0;
+  st.squall = /squall|storm|gale/.test(s.weather) ? 1 : 0;
   st.dropDone = false; st.sackReady = true; st.sack = null; st.flaps = false;
   st.log = []; st.trace = []; st.ringTimes = [];
   st.headline = "TEAR HER, SHE FLIES FASTER."; st.headlineT = 7;
@@ -127,7 +131,7 @@ function buildResult(touchdown) {
     ringMarks: st.ringTimes.map((t) => t / dur),
     damage: Math.round(st.damage), gearPct: touchdown ? 100 : 62, feats: feats.slice(0, 6),
     rows: [
-      [`Golden rings ${st.rings.filter((r) => r.done).length}/${st.rings.length}`, ringsPts],
+      [`Delivery gates ${st.rings.filter((r) => r.done).length}/${st.rings.length}`, ringsPts],
       ["Parachute sack on the mark", dropPts],
       [`Beat the ${st.trainClock} train`, trainPts],
       ["Feather touchdown, eastbound", touchPts],
@@ -149,7 +153,7 @@ function setupShot(name) {
   st.sortie = SORTIES[3]; st.rings = makeRings(st.sortie);
   st.wind = 6; st.gust = 0.6; st.cargoKg = 24; st.trainClock = RUN.train;
   if (name === "campaign") {
-    st.screen = "campaign"; st.stamps = RUN.stampsBefore; st.damage = RUN.damagePct; st.time = 3;
+    st.screen = "campaign"; st.stamps = RUN.stampsBefore; st.damage = RUN.damagePct; st.time = 3; st.squall = 0;
   } else if (name === "chase") {
     st.screen = "flight"; st.time = 12.4;
     // heading ESE so ring 3, the harbour town, lighthouse, glittering
@@ -164,11 +168,12 @@ function setupShot(name) {
     st.rings[1].done = true; st.rings[1].score = 1250;
     st.ringIdx = 2; st.score = 2500; st.chain = 2; st.thermal = 2.1;
     st.headline = "TEAR HER, SHE FLIES FASTER."; st.headlineT = 99;
-    st.banner = "RING 3 OF 8 — THREAD THE GOLD HOOP";
+    st.squall = 1; // squall line on the western horizon, rain shafts
+    st.banner = "GATE 3 OF 8 — BEACON GATE · SACK ABOARD 24 KG";
     st.radio = "“Rival mail plane on your right — mind the balloon.”";
-    st.log = ["0:00  airborne, letters + film", "0:41  ring 1 threaded  +1,250",
-      "1:18  ring 2 threaded  +1,250", "1:31  thermal lift  +2.1 m/s",
-      "1:47  rival abeam, balloon ahead"];
+    st.log = ["0:00  airborne, letters + film", "0:41  sack-drop mark  +1,250",
+      "1:18  thermal column  +1,250", "1:31  thermal lift  +2.1 m/s",
+      "1:47  rival abeam, squall west"];
   } else if (name === "landing") {
     st.screen = "flight"; st.view = "cockpit"; st.time = 21.7;
     st.headline = "LAND HER TORN — OR MISS THE TRAIN."; st.headlineT = 99;
@@ -176,12 +181,12 @@ function setupShot(name) {
     st.speed = 86; st.vspeed = -2.4; st.throttle = 0.34; st.rpm = 760; st.flaps = true;
     st.fuel = RUN.fuelLanding; st.damage = RUN.damagePct;
     st.elapsed = 398; st.clockSec = TAKEOFF_SEC + 398; st.trainLeft = 82;
-    st.rings.forEach((r, i) => { r.done = true; r.score = RUN.ringScores[i]; });
-    st.ringIdx = 8; st.score = 10000; st.chain = 8; st.dropDone = true; st.sackReady = false;
+    st.rings.forEach((r, i) => { r.done = true; r.score = RUN.gateScores[i]; });
+    st.ringIdx = 8; st.squall = 1; st.score = 10000; st.chain = 8; st.dropDone = true; st.sackReady = false;
     st.decision = true; st.thermal = 0;
     st.banner = "";
     st.radio = "“Wind NW 6 across the strip. Train in 1:22 — bring her in.”";
-    st.log = ["5:52  ring 8 threaded  +1,000", "6:04  sack away — on the mark +750",
+    st.log = ["5:52  station gate  +1,000", "6:04  sack away — on the mark +750",
       "6:19  flaps down, gear skids ready", "6:31  approach lights in sight",
       "6:38  final — decision, courier"];
     st.rival = { x: 1500, y: 260, z: 420, hdg: 120, t: 0 };
@@ -189,8 +194,8 @@ function setupShot(name) {
   } else if (name === "result" || name === "hangar") {
     st.screen = "result"; st.time = 4; st.damage = RUN.damagePct; st.fuel = RUN.fuelEnd;
     st.elapsed = 412; st.clockSec = TAKEOFF_SEC + 412; st.trainLeft = 68;
-    st.rings.forEach((r, i) => { r.done = true; r.score = RUN.ringScores[i]; });
-    st.dropDone = true; st.touchBonus = RUN.touchdownBonus;
+    st.rings.forEach((r, i) => { r.done = true; r.score = RUN.gateScores[i]; });
+    st.dropDone = true; st.squall = 0; st.touchBonus = RUN.touchdownBonus;
     const trace = [];
     for (let i = 0; i <= 40; i++) {
       const t = i / 40;
@@ -208,7 +213,7 @@ function setupShot(name) {
       grade: "S", landed: "06:37:52", trainNote: "caught by 1:08", stamp: "S DELIVERED",
       feats: RUN.featsEarned, total: RUN.total,
       rows: [
-        ["Golden rings 8/8", 9250], ["Parachute sack on the mark", RUN.dropBonus],
+        ["Delivery gates 8/8", 9250], ["Parachute sack on the mark", RUN.dropBonus],
         ["Beat the 06:39:00 train", RUN.trainBonus], ["Feather touchdown, eastbound", RUN.touchdownBonus],
         ["Fuel saved — 96 L in the tank", RUN.fuelBonus], ["Canvas repairs — tear 12%", RUN.repairPoints],
       ],
@@ -282,11 +287,12 @@ function update(dt) {
       next.done = true;
       next.score = d3 < 15 ? 1250 : d3 < 25 ? 1000 : 750;
       st.score += next.score; st.chain++; st.ringIdx++; st.ringTimes.push(st.elapsed);
-      logLine(`ring ${next.n} threaded  +${next.score.toLocaleString()}`);
-      st.radio = st.ringIdx >= st.rings.length
-        ? "“All rings! Bring her home eastbound.”" : `“Ring ${next.n} clean. ${st.rings.length - st.ringIdx} to go.”`;
-      st.banner = st.ringIdx >= st.rings.length ? "ALL RINGS — LAND EASTBOUND AT PORT AUBE"
-        : `RING ${st.ringIdx + 1} OF ${st.rings.length} — THREAD THE GOLD HOOP`;
+      logLine(`${next.kind.toLowerCase()} ${next.n}  +${next.score.toLocaleString()}`);
+      const nk = st.rings[st.ringIdx];
+      st.radio = !nk
+        ? "“All gates! Bring her home eastbound.”" : `“${next.kind} clean. Next: ${nk.kind.toLowerCase()}.”`;
+      st.banner = !nk ? "ALL GATES — LAND EASTBOUND AT PORT AUBE"
+        : `GATE ${st.ringIdx + 1} OF ${st.rings.length} — ${nk.kind.toUpperCase()}`;
       sfx.ring();
     }
   }
@@ -373,6 +379,7 @@ function render() {
   }
   drawObjects(ctx, st, cam);
   drawClouds(ctx, st, cam);
+  if (st.squall) drawSquall(ctx, st, cam);
   drawBalloon(ctx, cam, st.balloon, st.time);
   const rp = project(cam, st.rival.x, st.rival.y, st.rival.z);
   if (rp && rp.depth > 60) {
@@ -462,6 +469,9 @@ addEventListener("keydown", (e) => {
       const i = SORTIES.indexOf(st.sortie);
       const n = (i + (k === "arrowdown" ? 1 : SORTIES.length - 1)) % SORTIES.length;
       st.sortie = SORTIES[n]; st.rings = makeRings(st.sortie); sfx.click();
+    } else if (k === "a") {
+      const i = AIRCRAFT.indexOf(st.aircraft);
+      st.aircraft = AIRCRAFT[(i + 1) % AIRCRAFT.length]; computeMods(); sfx.click();
     } else if (k === "enter") startSortie();
     else if (k === "t" && st.damage > 0) {
       const cost = Math.round(st.damage) * 4;
@@ -520,6 +530,8 @@ canvas.addEventListener("pointerdown", (e) => {
       if (!st.owned.has(r.id) && st.stamps >= r.cost) {
         st.stamps -= r.cost; st.owned.add(r.id); computeMods(); sfx.fanfare();
       } else sfx.warn();
+    } else if (hit.action === "aircraft") {
+      st.aircraft = AIRCRAFT.find((a) => a.id === hit.id); computeMods(); sfx.click();
     } else if (hit.action === "fly") startSortie();
   } else if (st.screen === "hangar") {
     const hit = hits.find((h) => p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h);

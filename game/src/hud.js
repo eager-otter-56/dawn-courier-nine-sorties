@@ -5,7 +5,7 @@
 // sortie list and refit grid, and a result ledger whose arithmetic
 // adds up. Every label is placed to avoid overlapping its neighbours.
 
-import { SORTIES, REFITS, FEATS, BORROWABLE, VOLUME_BANNER, tearStats, cruiseSpeed, fmtClock, fmtDur } from "./data.js";
+import { SORTIES, AIRCRAFT, REFITS, FEATS, BORROWABLE, VOLUME_BANNER, tearStats, cruiseSpeed, fmtClock, fmtDur } from "./data.js";
 import { drawGauge, drawBiplane } from "./plane.js";
 import { groundHeight, RUNWAY, ALT_STRIP, TOWN, LIGHTHOUSE } from "./world.js";
 
@@ -58,8 +58,8 @@ function compass(ctx, st) {
 }
 function topChips(ctx, st) {
   chip(ctx, 14, 12, 252, 58);
-  txt(ctx, `DAWN COURIER · SORTIE ${st.sortie.id}`, 28, 36, "bold 16.5px Georgia, serif", "#fff3d0");
-  txt(ctx, `score ${st.score.toLocaleString()} · chain ×${st.chain}`, 28, 58, "14.5px Georgia, serif", MUTED);
+  txt(ctx, `DAWN COURIER · ${st.sortie.id}/24`, 28, 36, "bold 16.5px Georgia, serif", "#fff3d0");
+  txt(ctx, `${st.aircraft.name} · ${st.sortie.job} · score ${st.score.toLocaleString()} ×${st.chain}`, 28, 58, "14px Georgia, serif", MUTED);
   chip(ctx, 1014, 12, 252, 58);
   txt(ctx, `${fmtClock(st.clockSec)}`, 1028, 38, "bold 21px Georgia, serif", CREAM);
   txt(ctx, `train ${st.trainClock}`, 1252, 36, "bold 16px Georgia, serif", AMBER, "right");
@@ -93,13 +93,13 @@ function headline(ctx, st) {
 function deliveryChips(ctx, st) {
   const rows = st.rings.length + 2;
   chip(ctx, 14, 186, 228, 34 + rows * 20);
-  txt(ctx, `DELIVERY — SORTIE ${st.sortie.id}`, 28, 208, "bold 14.5px Georgia, serif", AMBER);
+  txt(ctx, `DELIVERY — ${st.sortie.job.toUpperCase()}`, 28, 208, "bold 14.5px Georgia, serif", AMBER);
   let y = 230;
   st.rings.forEach((r, i) => {
     const isNext = i === st.ringIdx;
     if (isNext) { ctx.fillStyle = "rgba(255,184,77,0.18)"; ctx.fillRect(20, y - 15, 216, 20); }
     txt(ctx, r.done ? "✓" : isNext ? "▶" : "·", 28, y, "bold 14px Georgia, serif", r.done ? GREEN : AMBER);
-    txt(ctx, `Ring ${r.n}`, 48, y, "14.5px Georgia, serif", isNext ? "#fff3d0" : CREAM);
+    txt(ctx, `${r.n} ${r.kind}`, 48, y, "13.5px Georgia, serif", isNext ? "#fff3d0" : CREAM);
     txt(ctx, r.done ? `+${r.score.toLocaleString()}` : isNext ? `${Math.round(r.dist)} m` : "1,250 max",
       228, y, "13.5px Georgia, serif", r.done ? GREEN : MUTED, "right");
     y += 20;
@@ -263,7 +263,7 @@ export function drawHUD(ctx, st) {
   // bottom volume banner: the density lives here now
   ctx.fillStyle = "rgba(10,18,36,0.92)"; ctx.fillRect(0, 736, 1280, 64);
   ctx.fillStyle = AMBER; ctx.fillRect(0, 736, 1280, 2.6);
-  txt(ctx, VOLUME_BANNER, 640, 766, "bold 26px Georgia, serif", AMBER, "center");
+  txt(ctx, VOLUME_BANNER, 640, 764, "bold 19.5px Georgia, serif", AMBER, "center");
   txt(ctx, "tear her, she flies faster — and rolls right on her own · fix her, or borrow his parts",
     640, 790, "italic 15px Georgia, serif", "#d8e2f2", "center");
   txt(ctx, "←→ roll · ↑↓ pitch · Shift throttle", 24, 762, "13px Georgia, serif", MUTED);
@@ -311,48 +311,47 @@ export function drawCampaign(ctx, st, hits) {
   // header
   ctx.fillStyle = NAVY2; ctx.fillRect(0, 0, 1280, 88);
   ctx.fillStyle = AMBER; ctx.fillRect(0, 88, 1280, 3);
-  txt(ctx, "DAWN COURIER", 26, 42, "bold 36px Georgia, serif", "#fff3d0");
-  txt(ctx, "NINE SORTIES · PORT AUBE AERO POSTE · 1918", 28, 70, "bold 15px Georgia, serif", AMBER);
-  txt(ctx, VOLUME_BANNER, 640, 40, "bold 19px Georgia, serif", AMBER, "center");
+  txt(ctx, "DAWN COURIER", 26, 42, "bold 31px Georgia, serif", "#fff3d0");
+  txt(ctx, "24 SORTIES · PORT AUBE AERO POSTE · 1918", 28, 70, "bold 15px Georgia, serif", AMBER);
+  txt(ctx, VOLUME_BANNER, 700, 40, "bold 14px Georgia, serif", AMBER, "center");
   txt(ctx, "tear her, she flies faster — and rolls right on her own", 640, 68, "italic 15.5px Georgia, serif", "#ffd27a", "center");
   txt(ctx, `✉ ${st.stamps.toLocaleString()} STAMPS`, 1252, 42, "bold 25px Georgia, serif", "#fff3d0", "right");
   txt(ctx, `canvas tear ${Math.round(st.damage)}% · repair ${Math.round(st.damage) * 4} stamps [T]`,
     1252, 70, "15px Georgia, serif", st.damage > 0 ? "#ff8a76" : GREEN, "right");
 
-  // sortie list
-  panel(ctx, 16, 104, 396, 556, "SORTIES — CLICK OR ↑↓, ENTER TO FLY");
-  SORTIES.forEach((s, i) => {
-    const y = 160 + i * 54, sel = s.id === st.sortie.id;
-    if (sel) { ctx.fillStyle = "rgba(255,184,77,0.2)"; ctx.beginPath(); ctx.roundRect(24, y - 24, 380, 52, 8); ctx.fill(); }
-    hits.push({ x: 24, y: y - 24, w: 380, h: 52, action: "sortie", id: s.id });
-    txt(ctx, String(s.id), 44, y + 8, "bold 24px Georgia, serif", sel ? AMBER : MUTED, "center");
-    txt(ctx, s.name, 70, y - 2, "bold 17.5px Georgia, serif", sel ? "#fff3d0" : CREAM);
-    txt(ctx, `${s.cargo} · ${s.rings} rings · train in ${s.deadlineMin}:00`, 70, y + 19, "13.5px Georgia, serif", MUTED);
-    txt(ctx, "★".repeat(s.stars) + "☆".repeat(3 - s.stars), 330, y - 2, "16px Georgia, serif", AMBER, "right");
-    txt(ctx, `${s.reward} ✉`, 398, y + 19, "bold 15px Georgia, serif", GREEN, "right");
+  // sortie list: all 24, two columns of twelve
+  panel(ctx, 16, 104, 400, 556, "24 SORTIES · 12 JOB TYPES — ↑↓ / CLICK");
+  SORTIES.forEach((srt, i) => {
+    const col = Math.floor(i / 12), row = i % 12;
+    const x = 24 + col * 196, y = 142 + row * 43, sel = srt.id === st.sortie.id;
+    if (sel) { ctx.fillStyle = "rgba(255,184,77,0.22)"; ctx.beginPath(); ctx.roundRect(x, y, 190, 41, 7); ctx.fill(); }
+    hits.push({ x, y, w: 190, h: 41, action: "sortie", id: srt.id });
+    txt(ctx, String(srt.id), x + 16, y + 27, "bold 17px Georgia, serif", sel ? AMBER : MUTED, "center");
+    txt(ctx, srt.name.length > 24 ? srt.name.slice(0, 23) + "…" : srt.name, x + 32, y + 17,
+      "bold 12.5px Georgia, serif", sel ? "#fff3d0" : CREAM);
+    txt(ctx, `${srt.job} · ${srt.gates} gates · ${srt.reward} ✉`, x + 32, y + 34, "11.5px Georgia, serif", MUTED);
+    txt(ctx, "★".repeat(srt.stars), x + 184, y + 17, "11px Georgia, serif", AMBER, "right");
   });
 
   // sea chart
   panel(ctx, 428, 104, 424, 556, "CAMPAIGN CHART — THE ARCHIPELAGO");
-  const mx = 444, my = 146, mw = 392, mh = 330;
+  const mx = 444, my = 146, mw = 392, mh = 252;
   const px = (x) => mx + ((x + 2500) / 5800) * mw;
   const py = (y) => my + mh - ((y + 2100) / 4500) * mh;
-  // fine chart: coastline, inlets, water shading, field patchwork
-  drawChart(ctx, mx, my, mw, mh, -2500, 3300, -2100, 2400, 98, 82);
+  drawChart(ctx, mx, my, mw, mh, -2500, 3300, -2100, 2400, 98, 64);
   ctx.strokeStyle = "rgba(245,238,218,0.22)"; ctx.lineWidth = 1;
   for (let i = 1; i < 6; i++) {
     ctx.beginPath(); ctx.moveTo(mx + (mw / 6) * i, my); ctx.lineTo(mx + (mw / 6) * i, my + mh); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(mx, my + (mh / 6) * i); ctx.lineTo(mx + mw, my + (mh / 6) * i); ctx.stroke();
   }
-  // planned route for the selected sortie
   ctx.strokeStyle = AMBER; ctx.lineWidth = 2.6; ctx.setLineDash([7, 5]);
   ctx.beginPath();
   st.rings.forEach((r, i) => (i ? ctx.lineTo(px(r.x), py(r.y)) : ctx.moveTo(px(r.x), py(r.y))));
   ctx.lineTo(px(RUNWAY.x0), py(RUNWAY.y)); ctx.stroke(); ctx.setLineDash([]);
   st.rings.forEach((r) => {
-    ctx.fillStyle = "#14213c"; ctx.beginPath(); ctx.arc(px(r.x), py(r.y), 10, 0, 7); ctx.fill();
+    ctx.fillStyle = "#14213c"; ctx.beginPath(); ctx.arc(px(r.x), py(r.y), 9, 0, 7); ctx.fill();
     ctx.strokeStyle = AMBER; ctx.lineWidth = 2; ctx.stroke();
-    txt(ctx, String(r.n), px(r.x), py(r.y) + 4.5, "bold 12px Georgia, serif", "#fff3d0", "center");
+    txt(ctx, String(r.n), px(r.x), py(r.y) + 4, "bold 11px Georgia, serif", "#fff3d0", "center");
   });
   ctx.fillStyle = "#2c2c34"; ctx.fillRect(px(RUNWAY.x0) - 1, py(RUNWAY.y) - 4, px(RUNWAY.x1) - px(RUNWAY.x0) + 2, 8);
   ctx.fillStyle = "#fff3d0"; ctx.fillRect(px(RUNWAY.x0), py(RUNWAY.y) - 2.4, px(RUNWAY.x1) - px(RUNWAY.x0), 4.8);
@@ -360,46 +359,59 @@ export function drawCampaign(ctx, st, hits) {
   ctx.beginPath(); ctx.arc(px(LIGHTHOUSE.x), py(LIGHTHOUSE.y), 4.6, 0, 7); ctx.fill(); ctx.stroke();
   ctx.fillStyle = "#e8dcc4";
   ctx.beginPath(); ctx.arc(px(TOWN.x), py(TOWN.y), 3.6, 0, 7); ctx.fill();
-  // labels on pills, placed clear of ring markers 7/8 and the route
-  chartLabel(ctx, "PORT AUBE \u2708", px(TOWN.x) - 34, py(RUNWAY.y) + 32, "center");
-  chartLabel(ctx, "CAP LUMI\u00c8RE \u2693", mx + mw - 6, py(LIGHTHOUSE.y) + 36, "right", "#ffd27a");
+  chartLabel(ctx, "PORT AUBE \u2708", px(TOWN.x) - 34, py(RUNWAY.y) + 30, "center");
+  chartLabel(ctx, "CAP LUMI\u00c8RE \u2693", mx + mw - 6, py(LIGHTHOUSE.y) + 34, "right", "#ffd27a");
   txt(ctx, "N \u2191", mx + mw - 8, my + 20, "bold 16px Georgia, serif", CREAM, "right");
   // selected sortie detail
   const s = st.sortie;
-  txt(ctx, `SORTIE ${s.id}: ${s.name}`, 444, 512, "bold 20px Georgia, serif", "#fff3d0");
+  txt(ctx, `SORTIE ${s.id}/24: ${s.name}`, 444, 428, "bold 18.5px Georgia, serif", "#fff3d0");
   const detail = [
-    [`Route`, s.route], [`Cargo`, s.cargo], [`Weather`, `${s.weather} · wind ${s.wind} m/s`],
-    [`Deadline`, `train departs ${s.deadlineMin}:00 after takeoff`],
-    [`Reward`, `${s.reward} stamps + ring points`],
+    [`Job`, `${s.job} · ${s.cargo}`], [`Route`, s.route],
+    [`Weather`, `${s.weather} · wind ${s.wind} m/s`],
+    [`Deadline`, `train departs ${s.deadlineMin}:00 after takeoff · ${s.gates} gates`],
     [`Canvas`, `tear ${Math.round(st.damage)}% · cruise ${cruiseSpeed(st.mods.power, st.mods.drag, tearStats(st.damage).dragFactor)} km/h · bias +${tearStats(st.damage).bias.toFixed(1)}°/s`],
   ];
   detail.forEach(([k, v], i) => {
-    txt(ctx, k, 444, 538 + i * 22, "bold 14.5px Georgia, serif", MUTED);
-    txt(ctx, v, 836, 538 + i * 22, "15.5px Georgia, serif", CREAM, "right");
+    txt(ctx, k, 444, 452 + i * 21, "bold 14px Georgia, serif", MUTED);
+    txt(ctx, v, 836, 452 + i * 21, "14.5px Georgia, serif", CREAM, "right");
+  });
+  // aircraft roster: four selectable machines, specs are the model
+  txt(ctx, "AIRCRAFT — CLICK OR A", 444, 572, "bold 14.5px Georgia, serif", AMBER);
+  AIRCRAFT.forEach((a, i) => {
+    const x = 444 + i * 100, y = 582, sel = a.id === st.aircraft.id;
+    ctx.fillStyle = sel ? "rgba(255,184,77,0.22)" : "rgba(255,255,255,0.05)";
+    ctx.beginPath(); ctx.roundRect(x, y, 94, 66, 8); ctx.fill();
+    ctx.strokeStyle = sel ? AMBER : "rgba(255,184,77,0.4)"; ctx.lineWidth = sel ? 2.2 : 1.3; ctx.stroke();
+    hits.push({ x, y, w: 94, h: 66, action: "aircraft", id: a.id });
+    txt(ctx, a.name, x + 47, y + 20, "bold 14.5px Georgia, serif", sel ? "#fff3d0" : CREAM, "center");
+    txt(ctx, a.role, x + 47, y + 36, "10.5px Georgia, serif", MUTED, "center");
+    txt(ctx, `${a.cruise} km/h · ${a.payload} kg`, x + 47, y + 51, "bold 11px Georgia, serif", sel ? AMBER : CREAM, "center");
+    txt(ctx, `stall ${a.stall} · tank ${a.tank} L`, x + 47, y + 63, "10px Georgia, serif", MUTED, "center");
   });
 
-  // refit grid
-  panel(ctx, 868, 104, 396, 556, "REFITS — EACH CHANGES THE FLIGHT MODEL");
+  // refit grid: 18 refits, two columns of nine
+  panel(ctx, 868, 104, 396, 556, "18 REFITS — EACH CHANGES THE MODEL");
   REFITS.forEach((r, i) => {
-    const col = i % 2, row = Math.floor(i / 2);
-    const x = 880 + col * 194, y = 146 + row * 84;
+    const col = Math.floor(i / 9), row = i % 9;
+    const x = 880 + col * 194, y = 142 + row * 57;
     const owned = st.owned.has(r.id);
     ctx.fillStyle = owned ? "rgba(138,220,156,0.14)" : "rgba(255,255,255,0.05)";
-    ctx.beginPath(); ctx.roundRect(x, y, 184, 76, 8); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(x, y, 184, 51, 8); ctx.fill();
     ctx.strokeStyle = owned ? GREEN : "rgba(255,184,77,0.4)"; ctx.lineWidth = 1.4; ctx.stroke();
-    hits.push({ x, y, w: 184, h: 76, action: "refit", id: r.id });
-    txt(ctx, r.name, x + 10, y + 24, "bold 14.5px Georgia, serif", owned ? GREEN : CREAM);
-    txt(ctx, r.effect, x + 10, y + 45, "13px Georgia, serif", MUTED);
-    txt(ctx, owned ? "FITTED ✓" : `${r.cost} ✉`, x + 10, y + 67, "bold 14px Georgia, serif", owned ? GREEN : AMBER);
+    hits.push({ x, y, w: 184, h: 51, action: "refit", id: r.id });
+    txt(ctx, r.name, x + 10, y + 20, "bold 13.5px Georgia, serif", owned ? GREEN : CREAM);
+    txt(ctx, r.effect, x + 10, y + 38, "12px Georgia, serif", MUTED);
+    txt(ctx, owned ? "FITTED ✓" : `${r.cost} ✉`, x + 174, y + 38, "bold 12.5px Georgia, serif",
+      owned ? GREEN : AMBER, "right");
   });
 
-  // bottom: feats + controls + fly button
+  // bottom: 30 feats + fly button
   panel(ctx, 16, 674, 1248, 110);
-  txt(ctx, `FEATS ${st.feats.size}/18`, 34, 702, "bold 16px Georgia, serif", AMBER);
+  txt(ctx, `FEATS ${st.feats.size}/30`, 34, 700, "bold 16px Georgia, serif", AMBER);
   FEATS.forEach((f, i) => {
     const col = i % 6, row = Math.floor(i / 6);
     const got = st.feats.has(f);
-    txt(ctx, `${got ? "★" : "☆"} ${f}`, 34 + col * 172, 728 + row * 22, "12.5px Georgia, serif",
+    txt(ctx, `${got ? "★" : "☆"} ${f}`, 34 + col * 172, 718 + row * 14, "11.5px Georgia, serif",
       got ? "#ffd27a" : MUTED);
   });
   ctx.fillStyle = AMBER;
@@ -469,7 +481,7 @@ export function drawResult(ctx, st) {
     ctx.beginPath(); ctx.roundRect(bx, gy + gh - 46, w, 19, 5); ctx.fill();
     txt(ctx, label, bx + w / 2, gy + gh - 32.5, "12.5px Georgia, serif", "#d8e2f2", "center");
   }
-  txt(ctx, "● ring threaded", gx + 210, gy + 24, "13px Georgia, serif", AMBER);
+  txt(ctx, "● gate cleared", gx + 210, gy + 24, "13px Georgia, serif", AMBER);
 
   // airframe report
   txt(ctx, "AIRFRAME REPORT", 130, 478, "bold 17px Georgia, serif", ink);
@@ -643,14 +655,14 @@ export function drawHangar(ctx, st, hits) {
     txt(ctx, label, x + 198, 748, "bold 15.5px Georgia, serif", "#ffd27a", "center");
     hits.push({ x, y: 722, w: 396, h: 40, action });
   });
-  txt(ctx, VOLUME_BANNER, 640, 790, "bold 19px Georgia, serif", AMBER, "center");
+  txt(ctx, VOLUME_BANNER, 640, 790, "bold 17px Georgia, serif", AMBER, "center");
 }
 
 export function drawHelp(ctx) {
   ctx.fillStyle = "rgba(8,14,28,0.72)"; ctx.fillRect(0, 0, 1280, 800);
   panel(ctx, 340, 130, 600, 540, "HOW TO FLY THE DAWN COURIER");
   const lines = [
-    ["Campaign", "↑↓ or click a sortie · click refits to buy · T repairs canvas"],
+    ["Campaign", "↑↓ sortie · A aircraft · click refits · T repairs canvas"],
     ["Take off", "ENTER — you start airborne on the harbour circuit"],
     ["Roll / pitch", "← → and ↑ ↓  (or A D W S, or drag the mouse)"],
     ["Throttle", "Shift faster · Ctrl slower — watch RPM and fuel"],
@@ -661,7 +673,7 @@ export function drawHelp(ctx) {
     ["Hangar", "after landing: 1 fix her · 2 borrow his wing · 3/4 his rotary/tail"],
     ["Landing", "Eastbound on the Port Aube strip, gentle sink, slow"],
     ["Tear", "torn canvas = faster cruise, right roll bias, earlier stall"],
-    ["Goal", "Thread every ring, drop the sack, beat the train"],
+    ["Goal", "Clear every delivery gate, drop the sack, beat the train"],
     ["", "P pause · H help · M mute · R restart · Esc campaign"],
   ];
   lines.forEach(([k, v], i) => {

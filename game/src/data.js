@@ -1,28 +1,57 @@
-// DAWN COURIER — NINE SORTIES: campaign data.
-// Every number on the volume banner is true in this file: 9 sorties,
-// 12 refits, 18 feats. Sortie parameters really change the flight
-// (ring count, wind, gusts, deadline, cargo weight); refits really
-// change the flight model (see applyRefits in main.js).
+// DAWN COURIER — campaign data.
+// Every number on the volume banner is true in this file: 24 sorties,
+// 12 job types, 4 aircraft, 18 refits, 3 borrowed parts, 30 feats.
+// Sortie parameters really change the flight (gate count, wind, gusts,
+// deadline, cargo weight); aircraft and refits really change the
+// flight model (see computeMods in main.js).
 
+export const JOB_TYPES = [
+  "letters", "medicine", "serum", "film reels", "lighthouse oil",
+  "bank notes", "dispatches", "race mail", "stranded pilot",
+  "engine parts", "newspapers", "golden sack",
+];
+
+// job: one of JOB_TYPES. gates: delivery gates to thread (sack-drop
+// marks, thermal columns, beacon gates, rival race gates).
 export const SORTIES = [
-  { id: 1, name: "First Light Milk Run", cargo: "letters · 18 kg", rings: 6, wind: 2, gust: 0.2,
-    deadlineMin: 10, reward: 180, stars: 3, weather: "calm dawn", route: "Port Aube loop" },
-  { id: 2, name: "Lighthouse Sack Drop", cargo: "oil + mail · 26 kg", rings: 7, wind: 4, gust: 0.4,
-    deadlineMin: 9, reward: 240, stars: 3, weather: "sea breeze", route: "Cap Lumière" },
-  { id: 3, name: "Ferry to Île Brume", cargo: "serum crate · 31 kg", rings: 8, wind: 5, gust: 0.5,
-    deadlineMin: 9, reward: 300, stars: 2, weather: "mist banks", route: "north crossing" },
-  { id: 4, name: "Port Aube Milk Run", cargo: "letters + film · 24 kg", rings: 8, wind: 6, gust: 0.6,
-    deadlineMin: 8, reward: 420, stars: 2, weather: "NW wind, thermals", route: "harbour circuit" },
-  { id: 5, name: "The Rival's Shortcut", cargo: "race mail · 12 kg", rings: 9, wind: 7, gust: 0.7,
-    deadlineMin: 8, reward: 460, stars: 1, weather: "gusty ridge lift", route: "balloon slalom" },
-  { id: 6, name: "Storm Front Post", cargo: "dispatches · 20 kg", rings: 9, wind: 11, gust: 1.2,
-    deadlineMin: 8, reward: 540, stars: 0, weather: "squall line west", route: "low over the swell" },
-  { id: 7, name: "Night Train Connection", cargo: "bank notes · 15 kg", rings: 10, wind: 8, gust: 0.8,
-    deadlineMin: 7, reward: 620, stars: 0, weather: "last light", route: "station dash" },
-  { id: 8, name: "Two Harbours, One Tank", cargo: "medicine · 34 kg", rings: 10, wind: 9, gust: 0.9,
-    deadlineMin: 9, reward: 700, stars: 0, weather: "headwind home", route: "fuel-tight ferry" },
-  { id: 9, name: "The Nine-Sortie Final", cargo: "the golden sack · 22 kg", rings: 12, wind: 12, gust: 1.4,
-    deadlineMin: 8, reward: 900, stars: 0, weather: "everything at once", route: "grand circuit" },
+  { id: 1, name: "First Light Milk Run", job: "letters", cargo: "letters · 18 kg", gates: 6, wind: 2, gust: 0.2, deadlineMin: 10, reward: 180, stars: 3, weather: "calm dawn", route: "Port Aube loop" },
+  { id: 2, name: "Lighthouse Sack Drop", job: "lighthouse oil", cargo: "oil + mail · 26 kg", gates: 7, wind: 4, gust: 0.4, deadlineMin: 9, reward: 240, stars: 3, weather: "sea breeze", route: "Cap Lumière" },
+  { id: 3, name: "Ferry to Île Brume", job: "serum", cargo: "serum crate · 31 kg", gates: 8, wind: 5, gust: 0.5, deadlineMin: 9, reward: 300, stars: 2, weather: "mist banks", route: "north crossing" },
+  { id: 4, name: "Port Aube Milk Run", job: "film reels", cargo: "letters + film · 24 kg", gates: 8, wind: 6, gust: 0.6, deadlineMin: 8, reward: 420, stars: 2, weather: "NW wind, thermals", route: "harbour circuit" },
+  { id: 5, name: "The Rival's Shortcut", job: "race mail", cargo: "race mail · 12 kg", gates: 9, wind: 7, gust: 0.7, deadlineMin: 8, reward: 460, stars: 1, weather: "gusty ridge lift", route: "balloon slalom" },
+  { id: 6, name: "Storm Front Post", job: "dispatches", cargo: "dispatches · 20 kg", gates: 9, wind: 11, gust: 1.2, deadlineMin: 8, reward: 540, stars: 0, weather: "squall line west", route: "low over the swell" },
+  { id: 7, name: "Night Train Connection", job: "bank notes", cargo: "bank notes · 15 kg", gates: 10, wind: 8, gust: 0.8, deadlineMin: 7, reward: 620, stars: 0, weather: "last light", route: "station dash" },
+  { id: 8, name: "Two Harbours, One Tank", job: "medicine", cargo: "medicine · 34 kg", gates: 10, wind: 9, gust: 0.9, deadlineMin: 9, reward: 700, stars: 0, weather: "headwind home", route: "fuel-tight ferry" },
+  { id: 9, name: "Cinema Night at Brume", job: "film reels", cargo: "film reels · 21 kg", gates: 8, wind: 5, gust: 0.5, deadlineMin: 8, reward: 430, stars: 1, weather: "dusk, lamps lit", route: "west isle run" },
+  { id: 10, name: "Serum for the Fever Ship", job: "serum", cargo: "serum · 19 kg", gates: 9, wind: 8, gust: 0.8, deadlineMin: 7, reward: 660, stars: 0, weather: "swell + spray", route: "anchorage drop" },
+  { id: 11, name: "Pilot Down on the Reef", job: "stranded pilot", cargo: "rescue kit · 28 kg", gates: 9, wind: 9, gust: 1.0, deadlineMin: 8, reward: 720, stars: 0, weather: "squall showers", route: "reef search" },
+  { id: 12, name: "Morning Papers, Hot Off", job: "newspapers", cargo: "newspapers · 30 kg", gates: 7, wind: 4, gust: 0.4, deadlineMin: 8, reward: 380, stars: 2, weather: "clear dawn", route: "village circuit" },
+  { id: 13, name: "Oil for the Long Night", job: "lighthouse oil", cargo: "lamp oil · 36 kg", gates: 10, wind: 10, gust: 1.0, deadlineMin: 9, reward: 780, stars: 0, weather: "rising gale", route: "Cap Lumière direct" },
+  { id: 14, name: "Pay Chest to the Quarry", job: "bank notes", cargo: "pay chest · 33 kg", gates: 9, wind: 7, gust: 0.7, deadlineMin: 8, reward: 640, stars: 0, weather: "ridge thermals", route: "high plateau" },
+  { id: 15, name: "Orders Before the Fleet Sails", job: "dispatches", cargo: "sealed orders · 11 kg", gates: 11, wind: 10, gust: 1.1, deadlineMin: 7, reward: 840, stars: 0, weather: "squall line east", route: "fleet anchorage" },
+  { id: 16, name: "Spares for the Rival", job: "engine parts", cargo: "magneto + plugs · 17 kg", gates: 8, wind: 6, gust: 0.6, deadlineMin: 8, reward: 520, stars: 1, weather: "sea breeze", route: "his strip, cap in hand" },
+  { id: 17, name: "Letters from the Front", job: "letters", cargo: "front letters · 16 kg", gates: 9, wind: 8, gust: 0.8, deadlineMin: 8, reward: 600, stars: 0, weather: "mist banks", route: "north crossing" },
+  { id: 18, name: "Medicine over the Swell", job: "medicine", cargo: "medicine · 27 kg", gates: 10, wind: 11, gust: 1.2, deadlineMin: 8, reward: 820, stars: 0, weather: "storm front", route: "low over the swell" },
+  { id: 19, name: "Race Day: Beat His Teal Wing", job: "race mail", cargo: "race mail · 10 kg", gates: 11, wind: 8, gust: 0.9, deadlineMin: 7, reward: 880, stars: 0, weather: "gusty ridge lift", route: "grand circuit" },
+  { id: 20, name: "Bring the Ferryman Home", job: "stranded pilot", cargo: "stretcher kit · 25 kg", gates: 10, wind: 9, gust: 1.0, deadlineMin: 9, reward: 760, stars: 0, weather: "last light", route: "south isle" },
+  { id: 21, name: "Sunday Papers, Two Isles", job: "newspapers", cargo: "newspapers · 32 kg", gates: 9, wind: 6, gust: 0.6, deadlineMin: 9, reward: 560, stars: 1, weather: "calm dawn", route: "two-isle loop" },
+  { id: 22, name: "Crankshaft for the Seaplane", job: "engine parts", cargo: "crankshaft · 38 kg", gates: 9, wind: 7, gust: 0.7, deadlineMin: 9, reward: 690, stars: 0, weather: "headwind home", route: "harbour circuit" },
+  { id: 23, name: "The Golden Sack, First Half", job: "golden sack", cargo: "golden sack · 22 kg", gates: 11, wind: 11, gust: 1.3, deadlineMin: 8, reward: 920, stars: 0, weather: "everything at once", route: "grand circuit" },
+  { id: 24, name: "The Golden Sack Final", job: "golden sack", cargo: "the golden sack · 22 kg", gates: 12, wind: 12, gust: 1.4, deadlineMin: 8, reward: 1000, stars: 0, weather: "squall + last light", route: "grand circuit" },
+];
+
+// Selectable aircraft: specs feed computeMods (power/drag/stall/tank/
+// wear multipliers) and cargo capacity is shown and enforced softly
+// (overweight raises stall via cargoKg in the model).
+export const AIRCRAFT = [
+  { id: "aube", name: "AUBE-9", role: "mail biplane", cruise: 162, stall: 54, payload: 40, tank: 180,
+    note: "the torn-canvas original", mods: { power: 1.0, drag: 1.0, stall: 0, tank: 0, wear: 1.0 } },
+  { id: "mouette", name: "MOUETTE", role: "light scout", cruise: 178, stall: 49, payload: 22, tank: 140,
+    note: "fast, fragile canvas", mods: { power: 1.06, drag: 0.92, stall: -5, tank: -40, wear: 1.35 } },
+  { id: "boeuf", name: "BŒUF", role: "heavy freighter", cruise: 141, stall: 63, payload: 64, tank: 240,
+    note: "slow, shrugs off tears", mods: { power: 0.94, drag: 1.14, stall: 9, tank: 60, wear: 0.55 } },
+  { id: "eclair", name: "ÉCLAIR", role: "race monoplane", cruise: 196, stall: 71, payload: 14, tank: 120,
+    note: "quickest, bites on landing", mods: { power: 1.16, drag: 0.84, stall: 17, tank: -60, wear: 1.15 } },
 ];
 
 // effect: plain words for the chart; mods: multipliers/additions the
@@ -33,13 +62,19 @@ export const REFITS = [
   { id: "silk",   name: "Silk Canvas Skin", cost: 300, effect: "-10% drag",         mods: { drag: 0.90 } },
   { id: "rig",    name: "Piano-Wire Rigging", cost: 180, effect: "+12% roll rate",  mods: { roll: 1.12 } },
   { id: "patch",  name: "Dope & Patch Kit", cost: 150, effect: "half canvas wear",  mods: { wear: 0.5 } },
-  { id: "compass", name: "Gyro Compass",    cost: 200, effect: "ring bearing needle", mods: { needle: 1 } },
+  { id: "compass", name: "Gyro Compass",    cost: 200, effect: "gate bearing needle", mods: { needle: 1 } },
   { id: "flaps",  name: "Split Flaps",      cost: 240, effect: "stall 12 km/h later", mods: { stall: -12 } },
   { id: "skids",  name: "Sprung Skids",     cost: 170, effect: "forgiving touchdown", mods: { gear: 1 } },
   { id: "motor",  name: "Tuned Rotary",     cost: 420, effect: "+14% thrust, +wear", mods: { power: 1.14, wear: 1.25 } },
   { id: "sack",   name: "Guided Mail Sack", cost: 210, effect: "drop drifts to mark", mods: { sack: 1 } },
   { id: "lamp",   name: "Landing Lamp",     cost: 130, effect: "runway lit farther", mods: { lamp: 1 } },
   { id: "scarf",  name: "Lucky Scarf",      cost: 90,  effect: "+5% feat points",   mods: { luck: 1.05 } },
+  { id: "spats",  name: "Wheel Spats",      cost: 160, effect: "-5% drag",          mods: { drag: 0.95 } },
+  { id: "aileron", name: "Frise Ailerons",  cost: 230, effect: "+10% roll rate",    mods: { roll: 1.10 } },
+  { id: "tailskid", name: "Steel Tailskid", cost: 120, effect: "rough-strip landings", mods: { gear: 1 } },
+  { id: "magneto", name: "Twin Magnetos",   cost: 280, effect: "+6% thrust",        mods: { power: 1.06 } },
+  { id: "dope",   name: "Tautening Dope",   cost: 190, effect: "-35% canvas wear",  mods: { wear: 0.65 } },
+  { id: "tank2",  name: "Fuselage Tank",    cost: 310, effect: "+30 L fuel",        mods: { tank: 30 } },
 ];
 
 // THE MECHANIC: torn canvas is faster and nastier. A tear strips drag
@@ -82,11 +117,22 @@ export const BORROWABLE = [
 ];
 
 export const FEATS = [
-  "First Delivery", "Ring Threader", "Perfect Eight", "Sack on the Mark",
+  "First Delivery", "Gate Threader", "Perfect Eight", "Sack on the Mark",
   "Beat the Train", "Feather Touchdown", "Thermal Rider", "Balloon Slalom",
   "Rival Outrun", "No Canvas Torn", "Fuel Miser", "Dawn Patrol",
   "Crosswind Landing", "Dead-Stick Hero", "Harbour Circuit", "Storm Postman",
-  "Nine Sorties Flown", "Golden Sack Delivered",
+  "Twenty-Four Flown", "Golden Sack Delivered", "Squall Runner",
+  "Night Mail", "Serum Saved", "Pilot Brought Home", "Papers Before Coffee",
+  "Oil for the Long Night", "Race Day Winner", "Torn but Faster",
+  "Borrowed Wing Home", "Four Aircraft Flown", "Every Job Done",
+  "Last Light Landing",
+];
+
+// Delivery-gate kinds, cycled along every route: the visible
+// objectives are mail work, not bare hoops.
+export const GATE_KINDS = [
+  "Sack-drop mark", "Thermal column", "Beacon gate", "Rival race gate",
+  "Lighthouse mark", "Harbour gate", "Ridge-lift gate", "Station gate",
 ];
 
 // The one consistent run the four screenshots tell (sortie 4).
@@ -96,7 +142,7 @@ export const FEATS = [
 // 12% throughout the late run; repairs 12 x 4 = 48 stamps.
 export const RUN = {
   sortieId: 4, takeoff: "06:31:00", train: "06:39:00",
-  ringScores: [1250, 1250, 1250, 1000, 1250, 1000, 1250, 1000], // = 9,250
+  gateScores: [1250, 1250, 1250, 1000, 1250, 1000, 1250, 1000], // = 9,250
   dropBonus: 750, trainBonus: 1500, touchdownBonus: 1000,
   fuelBonus: 640, repairPoints: -480,
   // 9250 + 750 + 1500 + 1000 + 640 - 480 = 12,660
@@ -108,7 +154,8 @@ export const RUN = {
     "Feather Touchdown", "Harbour Circuit"],
 };
 
-export const VOLUME_BANNER = "9 SORTIES · 12 REFITS · 3 BORROWED PARTS · 18 FEATS";
+export const VOLUME_BANNER =
+  "24 SORTIES · 12 JOB TYPES · 4 AIRCRAFT · 18 REFITS · 3 BORROWED PARTS · 30 FEATS";
 
 export function fmtClock(secOfDay) {
   const s = ((Math.floor(secOfDay) % 86400) + 86400) % 86400;

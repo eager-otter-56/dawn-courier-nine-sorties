@@ -382,7 +382,7 @@ export function drawRing(ctx, cam, ring, st, isNext) {
   ctx.restore();
   if (isNext) {
     ctx.fillStyle = "rgba(10,20,40,0.78)";
-    const label = `RING ${ring.n} · ${Math.round(ring.dist)} m`;
+    const label = `${ring.kind.toUpperCase()} ${ring.n} · ${Math.round(ring.dist)} m`;
     ctx.font = "bold 16px Georgia, serif";
     const w = ctx.measureText(label).width + 22;
     // label up-left of the hoop, clear of the next ring's medallion below
