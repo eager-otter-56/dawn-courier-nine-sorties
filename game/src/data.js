@@ -42,6 +42,45 @@ export const REFITS = [
   { id: "scarf",  name: "Lucky Scarf",      cost: 90,  effect: "+5% feat points",   mods: { luck: 1.05 } },
 ];
 
+// THE MECHANIC: torn canvas is faster and nastier. A tear strips drag
+// (the ripped linen stops catching the wind) so cruise speed rises,
+// but the right wing lifts less: she rolls right on her own and the
+// stall arrives earlier. tearStats is the single source of truth —
+// the flight model applies exactly these numbers and every HUD /
+// decision card prints exactly these numbers.
+//   tear 12% -> drag x0.892 (cruise 162 -> 175 km/h at sortie-4 trim),
+//   roll bias +2.6 deg/s right, stall +5.4 km/h.
+export function tearStats(damage) {
+  const d = Math.max(0, Math.min(100, damage));
+  return { dragFactor: 1 - 0.009 * d, bias: 0.22 * d, stallAdd: 0.45 * d };
+}
+// Cruise speed at 72% throttle for a given drag factor, from the same
+// thrust/drag balance the flight model integrates (thrust 0.72*34*
+// power, drag (v-52)*0.24*drag*dragFactor). Display only; the model
+// itself never reads this.
+export function cruiseSpeed(power, drag, dragFactor) {
+  return Math.round(52 + (0.72 * 34 * power) / (0.24 * drag * dragFactor));
+}
+
+// Borrowed parts: the rival will lend his teal airframe pieces in the
+// hangar. Each really changes the flight model (mods, same shape as
+// REFITS plus bias deg/s and fuelUse) and each carries a quirk you
+// fly with. Borrowing his wing replaces your torn one (tear -> 0).
+export const BORROWABLE = [
+  { id: "bwing", name: "Rival's Teal Wing", cost: 0,
+    effect: "sleeker wing, rolls left",
+    quirk: "cruise 169 km/h · bias −1.8°/s · stall +3",
+    mods: { drag: 0.94, bias: -1.8, stall: 3 } },
+  { id: "bmotor", name: "Rival's Rotary", cost: 0,
+    effect: "+14% thrust, thirsty",
+    quirk: "+14% thrust · fuel burn +18% · wear ×1.3",
+    mods: { power: 1.14, fuelUse: 1.18, wear: 1.3 } },
+  { id: "btail", name: "Rival's Tailplane", cost: 0,
+    effect: "sharper roll, kicks right",
+    quirk: "+16% roll rate · bias +0.9°/s",
+    mods: { roll: 1.16, bias: 0.9 } },
+];
+
 export const FEATS = [
   "First Delivery", "Ring Threader", "Perfect Eight", "Sack on the Mark",
   "Beat the Train", "Feather Touchdown", "Thermal Rider", "Balloon Slalom",
@@ -69,7 +108,7 @@ export const RUN = {
     "Feather Touchdown", "Harbour Circuit"],
 };
 
-export const VOLUME_BANNER = "9 SORTIES · 12 REFITS · 18 FEATS";
+export const VOLUME_BANNER = "9 SORTIES · 12 REFITS · 3 BORROWED PARTS · 18 FEATS";
 
 export function fmtClock(secOfDay) {
   const s = ((Math.floor(secOfDay) % 86400) + 86400) % 86400;

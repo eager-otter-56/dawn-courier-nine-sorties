@@ -7,6 +7,9 @@ export const RUNWAY = { x0: 1120, x1: 1880, y: -650, halfWid: 46 };
 export const TOWN = { x: 1620, y: -240 };
 export const LIGHTHOUSE = { x: 2100, y: -300 };
 export const DROP_ZONE = { x: 2030, y: -200, r: 130 };
+// Île Brume alternate grass strip, NW of Port Aube: the divert option
+// on the final-approach decision card. No crosswind, no train.
+export const ALT_STRIP = { x0: -1450, x1: -950, y: 900, halfWid: 40 };
 
 export function mulberry(seed) {
   let a = seed >>> 0;
@@ -267,6 +270,31 @@ function drawRunway(ctx, cam, lampLit) {
   }
 }
 
+function drawAltStrip(ctx, cam) {
+  const z = (x, y) => Math.max(groundHeight(x, y), 0) + 0.6;
+  const corners = [
+    [ALT_STRIP.x0, ALT_STRIP.y - ALT_STRIP.halfWid], [ALT_STRIP.x1, ALT_STRIP.y - ALT_STRIP.halfWid],
+    [ALT_STRIP.x1, ALT_STRIP.y + ALT_STRIP.halfWid], [ALT_STRIP.x0, ALT_STRIP.y + ALT_STRIP.halfWid],
+  ].map(([x, y]) => project(cam, x, y, z(x, y)));
+  if (corners.some((p) => !p)) return;
+  ctx.fillStyle = "#8a9455"; // mown grass, paler than the fields
+  ctx.beginPath();
+  corners.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(245,240,220,0.8)"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#fff3d0"; // white threshold boards + edge markers
+  for (let i = -2; i <= 2; i++) {
+    const p = project(cam, ALT_STRIP.x0 + 16, ALT_STRIP.y + i * 13, z(ALT_STRIP.x0, ALT_STRIP.y) + 0.4);
+    if (p) ctx.fillRect(p.x - 3 * p.scale, p.y - 1.4 * p.scale, 26 * p.scale, 2.8 * p.scale);
+  }
+  for (let x = ALT_STRIP.x0; x <= ALT_STRIP.x1; x += 100) {
+    for (const s of [-1, 1]) {
+      const p = project(cam, x, ALT_STRIP.y + s * (ALT_STRIP.halfWid + 5), z(x, ALT_STRIP.y) + 1);
+      if (p) { ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.3, p.scale * 1.4), 0, 7); ctx.fill(); }
+    }
+  }
+}
+
 export function drawObjects(ctx, st, cam) {
   const items = [];
   const add = (x, y, z, draw) => { const p = project(cam, x, y, z); if (p && p.depth < 5200) items.push({ p, draw }); };
@@ -334,6 +362,7 @@ export function drawObjects(ctx, st, cam) {
   });
   items.sort((a, b) => b.p.depth - a.p.depth);
   for (const it of items) it.draw(it.p);
+  drawAltStrip(ctx, cam);
   drawRunway(ctx, cam, st.mods && st.mods.lamp);
 }
 

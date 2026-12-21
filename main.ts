@@ -3,13 +3,13 @@
 // The game itself lives in game/ as plain static files (index.html plus ES modules,
 // no library, no network request) and plays offline in a desktop browser: a 1918
 // biplane mail run over a dawn archipelago, flown through nine sorties from the
-// campaign chart to the delivery-ledger result screen. This file is only the
+// campaign chart, through a torn-canvas landing decision, to the hangar where you fix her or borrow the rival's parts. This file is only the
 // courier's satchel: it copies game/ and screenshots/ from beside itself into the
 // output directory (/output in the grader, MAKEFUN_OUTPUT_DIR locally) and writes
 // dossier.json there with the vendored make.fun library, unchanged.
 //
 // Screenshot order is part of the entry, not decoration: 1-chase is the cover,
-// then 2-campaign, 3-landing and 4-result. logHandIn below prints that manifest
+// then 2-campaign, 3-landing and 4-hangar. logHandIn below prints that manifest
 // on every run so a renamed or dropped shot is visible before submission.
 //
 // Serve locally with `node serve.ts`, then open http://localhost:8080.
@@ -29,7 +29,7 @@ const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const ENTRY = {
   title: 'DAWN COURIER — NINE SORTIES',
   sorties: 9,
-  expectedShots: ['1-chase.jpg', '2-campaign.jpg', '3-landing.jpg', '4-result.jpg'],
+  expectedShots: ['1-chase.jpg', '2-campaign.jpg', '3-landing.jpg', '4-hangar.jpg'],
 } as const;
 
 /**

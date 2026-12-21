@@ -49,10 +49,16 @@ export function drawBiplane(ctx, x, y, s, bank, time, opts = {}) {
     ctx.beginPath();
     ctx.ellipse(16 + t * 60, -96 + t * 130, 9 + t * 26, 6 + t * 15, 0.4, 0, 7); ctx.fill();
   }
+  const borrowed = opts.borrowed || [];
   // lower wing (nearer, shorter), then tailplane
   wing(ctx, 0, 56, 528, 46, linenLo[0], linenLo[1], time);
   roundel(ctx, -196, 56, 21); roundel(ctx, 196, 56, 21);
   wing(ctx, 0, 152, 252, 34, linenLo[0], linenLo[1], time);
+  if (borrowed.includes("btail")) { // rival's teal tailplane, bolted on
+    wing(ctx, 0, 152, 252, 34, "#7fb5ad", "#4d7d78", time);
+    ctx.fillStyle = "#2c4a44"; ctx.font = "bold 13px Georgia, serif"; ctx.textAlign = "center";
+    ctx.fillText("HIS", 72, 157);
+  }
   // fuselage: nose far and small, tail near the camera
   const fg = ctx.createLinearGradient(-30, 0, 30, 0);
   fg.addColorStop(0, rival ? "#3c5f5a" : "#8a6b44");
@@ -114,16 +120,50 @@ export function drawBiplane(ctx, x, y, s, bank, time, opts = {}) {
   // upper wing, struts, rigging
   wing(ctx, 0, -44, 648, 54, linen[0], linen[1], time);
   roundel(ctx, -258, -44, 24); roundel(ctx, 258, -44, 24);
-  if (!rival && opts.damage > 0) { // torn canvas patch, right wing
-    ctx.fillStyle = "#6d5638";
+  if (borrowed.includes("bwing")) { // rival's teal wing on the right side
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(46, -71, 272, 54, 24); ctx.clip();
+    const tg = ctx.createLinearGradient(0, -71, 0, -17);
+    tg.addColorStop(0, "#8fc4bb"); tg.addColorStop(1, "#4d7d78");
+    ctx.fillStyle = tg; ctx.fillRect(46, -71, 272, 54);
+    ctx.strokeStyle = "rgba(30,60,56,0.45)"; ctx.lineWidth = 1.4;
+    for (let x = 66; x < 312; x += 27) {
+      ctx.beginPath(); ctx.moveTo(x, -68); ctx.lineTo(x + 4, -20); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = "#33544e"; ctx.lineWidth = 2.6; // splice line + bolts
+    ctx.beginPath(); ctx.moveTo(46, -71); ctx.lineTo(46, -17); ctx.stroke();
+    ctx.fillStyle = "#22332f";
+    for (const by of [-62, -44, -26]) { ctx.beginPath(); ctx.arc(46, by, 3.4, 0, 7); ctx.fill(); }
+    roundel(ctx, 258, -44, 24);
+    ctx.fillStyle = "#17352f"; ctx.font = "bold 15px Georgia, serif"; ctx.textAlign = "center";
+    ctx.fillText("BORROWED", 158, -39);
+  }
+  if (!rival && opts.damage > 0 && !borrowed.includes("bwing")) {
+    // torn canvas, right wing: the hole grows with tear % and the
+    // ripped strip streams in the slipstream — the mechanic, visible
+    const k = 0.55 + Math.min(1.6, opts.damage / 14);
+    ctx.fillStyle = "#4a3826";
     ctx.beginPath();
-    ctx.moveTo(128, -58); ctx.lineTo(158, -50); ctx.lineTo(150, -34);
-    ctx.lineTo(172, -30); ctx.lineTo(140, -22); ctx.lineTo(122, -40);
+    ctx.moveTo(168, -44 - 16 * k); ctx.lineTo(168 + 34 * k, -52 - 6 * k);
+    ctx.lineTo(176 + 22 * k, -44); ctx.lineTo(172 + 46 * k, -44 + 12 * k);
+    ctx.lineTo(166 + 16 * k, -44 + 20 * k); ctx.lineTo(160, -44 + 4 * k);
     ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = "#4a3826"; ctx.lineWidth = 1.6; ctx.stroke();
-    ctx.fillStyle = "rgba(240,223,186,0.9)"; // fluttering strip
-    const fl = Math.sin(time * 13) * 6;
-    ctx.beginPath(); ctx.moveTo(150, -34); ctx.lineTo(186, -22 + fl); ctx.lineTo(152, -26); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#8a2f28"; ctx.lineWidth = 2.6; ctx.stroke();
+    // exposed ribs inside the hole
+    ctx.strokeStyle = "rgba(240,223,186,0.75)"; ctx.lineWidth = 2.2;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.moveTo(170 + i * 13 * k, -44 - 13 * k);
+      ctx.lineTo(174 + i * 13 * k, -44 + 15 * k); ctx.stroke();
+    }
+    const fl = Math.sin(time * 13) * 8;
+    ctx.fillStyle = "rgba(240,223,186,0.95)"; // streaming ripped strip
+    ctx.beginPath();
+    ctx.moveTo(172 + 30 * k, -40);
+    ctx.quadraticCurveTo(228 + 30 * k, -30 + fl, 274 + 36 * k, -8 + fl * 1.7);
+    ctx.quadraticCurveTo(226 + 26 * k, -20 + fl, 174 + 24 * k, -30);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#8a2f28"; ctx.lineWidth = 2.2; ctx.stroke();
   }
   ctx.strokeStyle = "#5d4630"; ctx.lineWidth = 5; ctx.lineCap = "round";
   for (const sx of [-196, -96, 96, 196]) {
@@ -136,8 +176,8 @@ export function drawBiplane(ctx, x, y, s, bank, time, opts = {}) {
   for (const [a, b] of [[-196, -96], [-96, -196], [96, 196], [196, 96], [-96, 96], [96, -96]]) {
     ctx.beginPath(); ctx.moveTo(a, -20); ctx.lineTo(b * 0.92, 36); ctx.stroke();
   }
-  // engine cowling + prop blur disc at the nose
-  ctx.fillStyle = "#3a3a42";
+  // engine cowling + prop blur disc at the nose (teal if his rotary)
+  ctx.fillStyle = borrowed.includes("bmotor") ? "#3f6d66" : "#3a3a42";
   ctx.beginPath(); ctx.ellipse(0, -120, 30, 24, 0, 0, 7); ctx.fill();
   ctx.fillStyle = "#565660";
   ctx.beginPath(); ctx.ellipse(0, -124, 19, 15, 0, 0, 7); ctx.fill();
@@ -201,6 +241,21 @@ export function drawCockpit(ctx, st) {
   }
   ctx.strokeStyle = "rgba(200,225,235,0.16)"; ctx.lineWidth = 3;
   ctx.strokeRect(330, 120, 620, 330);
+  // cracked windscreen: a stone strike star, upper right of the glass
+  if (st.damage > 4) {
+    const cx = 296, cy = 258;
+    ctx.strokeStyle = "rgba(235,245,250,0.85)"; ctx.lineWidth = 1.8;
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + 0.4, len = 34 + (i % 3) * 22;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len * 0.78); ctx.stroke();
+    }
+    for (const rr of [16, 34, 54]) {
+      ctx.beginPath(); ctx.ellipse(cx, cy, rr, rr * 0.78, 0, 0.3, 5.6); ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(235,245,250,0.9)";
+    ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, 7); ctx.fill();
+  }
   // nose cowling + prop blur ahead
   ctx.fillStyle = "#45454e";
   ctx.beginPath(); ctx.ellipse(640, 560, 118, 74, 0, Math.PI, 0); ctx.fill();
@@ -230,27 +285,62 @@ export function drawCockpit(ctx, st) {
     ["TEAR %", st.damage / 100, String(Math.round(st.damage))],
   ];
   gauges.forEach(([label, frac, text], i) => {
-    drawGauge(ctx, 262 + i * 152, 664, 62, label, frac, text, label === "TEAR %" && st.damage > 25);
+    drawGauge(ctx, 262 + i * 152, 640, 56, label, frac, text, label === "TEAR %" && st.damage > 25);
   });
   // artificial horizon ball + compass card above the panel
-  ctx.fillStyle = "#141c2e"; ctx.beginPath(); ctx.arc(640, 556, 44, 0, 7); ctx.fill();
-  ctx.save(); ctx.beginPath(); ctx.arc(640, 556, 40, 0, 7); ctx.clip();
-  ctx.translate(640, 556); ctx.rotate(-st.roll * 0.9);
+  ctx.fillStyle = "#141c2e"; ctx.beginPath(); ctx.arc(640, 530, 40, 0, 7); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(640, 530, 36, 0, 7); ctx.clip();
+  ctx.translate(640, 530); ctx.rotate(-st.roll * 0.9);
   ctx.fillStyle = "#7fa8c9"; ctx.fillRect(-46, -46 + st.pitch * 1.6, 92, 46);
   ctx.fillStyle = "#8a6b44"; ctx.fillRect(-46, st.pitch * 1.6, 92, 46);
   ctx.restore();
   ctx.strokeStyle = "#c8a24a"; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(640, 556, 44, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.arc(640, 530, 40, 0, 7); ctx.stroke();
   ctx.strokeStyle = "#ffb84d"; ctx.lineWidth = 3.4;
-  ctx.beginPath(); ctx.moveTo(612, 556); ctx.lineTo(632, 556); ctx.lineTo(640, 564);
-  ctx.lineTo(648, 556); ctx.lineTo(668, 556); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(614, 530); ctx.lineTo(632, 530); ctx.lineTo(640, 538);
+  ctx.lineTo(648, 530); ctx.lineTo(666, 530); ctx.stroke();
   // brass placard + throttle quadrant + stick
-  ctx.fillStyle = "#c8a24a"; ctx.fillRect(520, 742, 240, 30);
-  ctx.fillStyle = "#33261a"; ctx.font = "bold 15px Georgia, serif"; ctx.textAlign = "center";
-  ctx.fillText("PORT AUBE AERO POSTE", 640, 763);
   ctx.strokeStyle = "#2c241c"; ctx.lineWidth = 9; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(640, 800); ctx.lineTo(640 - st.roll * 60, 724); ctx.stroke();
-  ctx.fillStyle = "#5d4030"; ctx.beginPath(); ctx.arc(640 - st.roll * 60, 720, 13, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(640, 800); ctx.lineTo(640 - st.roll * 60, 648); ctx.stroke();
+  ctx.fillStyle = "#5d4030"; ctx.beginPath(); ctx.arc(640 - st.roll * 60, 644, 13, 0, 7); ctx.fill();
+  // gloved hands gripping the stick, sleeves into frame
+  const hx = 640 - st.roll * 60;
+  for (const s of [-1, 1]) {
+    ctx.strokeStyle = "#54402c"; ctx.lineWidth = 34; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(hx + s * 190, 812);
+    ctx.quadraticCurveTo(hx + s * 110, 740, hx + s * 20, 660); ctx.stroke();
+    ctx.fillStyle = "#7a5636"; // leather glove
+    ctx.beginPath(); ctx.ellipse(hx + s * 13, 652, 22, 17, s * 0.5, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#4e3720"; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = "rgba(46,32,19,0.7)"; ctx.lineWidth = 2;
+    for (let f = 0; f < 3; f++) {
+      ctx.beginPath(); ctx.moveTo(hx + s * (2 + f * 8), 642 + f * 3);
+      ctx.lineTo(hx + s * (6 + f * 8), 658 + f * 2); ctx.stroke();
+    }
+  }
+  // warning lamp row across the coaming
+  const lamps = [
+    ["TEAR", st.damage > 4, "#ffb84d"],
+    ["STALL", st.speed < 66, "#e05545"],
+    ["TRAIN", st.trainLeft < 120, Math.floor(st.time * 2) % 2 ? "#e05545" : "#7a2c22"],
+    ["FLAPS", st.flaps, "#8adc9c"],
+    ["FUEL", st.fuel < 35, "#e05545"],
+  ];
+  lamps.forEach(([label, lit, col], i) => {
+    const lx = [408, 518, 762, 872, 982][i], ly = 560;
+    ctx.fillStyle = "#241a10"; ctx.beginPath(); ctx.arc(lx, ly, 17, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#c8a24a"; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.fillStyle = lit ? col : "#3a3428";
+    ctx.beginPath(); ctx.arc(lx, ly, 11.5, 0, 7); ctx.fill();
+    if (lit) {
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.beginPath(); ctx.arc(lx - 4, ly - 4, 4, 0, 7); ctx.fill();
+    }
+    ctx.font = "bold 12.5px Georgia, serif"; ctx.textAlign = "center";
+    ctx.lineWidth = 4; ctx.strokeStyle = "rgba(20,14,8,0.9)";
+    ctx.strokeText(label, lx, ly + 32);
+    ctx.fillStyle = "#fff3d0"; ctx.fillText(label, lx, ly + 32);
+  });
 }
 
 // ---- rings, balloon, thermal, sack -----------------------------------------

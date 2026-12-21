@@ -5,11 +5,11 @@
 // sortie list and refit grid, and a result ledger whose arithmetic
 // adds up. Every label is placed to avoid overlapping its neighbours.
 
-import { SORTIES, REFITS, FEATS, VOLUME_BANNER, fmtClock, fmtDur } from "./data.js";
-import { drawGauge } from "./plane.js";
-import { groundHeight, RUNWAY, TOWN, LIGHTHOUSE } from "./world.js";
+import { SORTIES, REFITS, FEATS, BORROWABLE, VOLUME_BANNER, tearStats, cruiseSpeed, fmtClock, fmtDur } from "./data.js";
+import { drawGauge, drawBiplane } from "./plane.js";
+import { groundHeight, RUNWAY, ALT_STRIP, TOWN, LIGHTHOUSE } from "./world.js";
 
-const NAVY = "rgba(13,24,46,0.94)", NAVY2 = "rgba(18,32,60,0.96)";
+const NAVY = "rgba(13,24,46,0.82)", NAVY2 = "rgba(18,32,60,0.96)";
 const AMBER = "#ffb84d", CREAM = "#f5eeda", MUTED = "#a9b6cc", GREEN = "#8adc9c";
 
 export function panel(ctx, x, y, w, h, title) {
@@ -33,83 +33,128 @@ const txt = (ctx, s, x, y, font, col = CREAM, align = "left") => {
   ctx.font = font; ctx.fillStyle = col; ctx.textAlign = align; ctx.fillText(s, x, y);
 };
 
+// ---- slim full-bleed flight HUD: translucent chips, world owns frame ----
+function chip(ctx, x, y, w, h) {
+  ctx.fillStyle = NAVY;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 9); ctx.fill();
+  ctx.strokeStyle = "rgba(255,184,77,0.5)"; ctx.lineWidth = 1.4; ctx.stroke();
+}
 function compass(ctx, st) {
-  panel(ctx, 440, 14, 400, 52);
+  chip(ctx, 460, 12, 360, 42);
   const dirs = ["N", "03", "06", "E", "12", "15", "S", "21", "24", "W", "30", "33"];
-  ctx.save(); ctx.beginPath(); ctx.roundRect(448, 20, 384, 40, 8); ctx.clip();
-  for (let base = Math.floor((st.hdg - 70) / 5) * 5; base <= st.hdg + 70; base += 5) {
+  ctx.save(); ctx.beginPath(); ctx.roundRect(466, 16, 348, 34, 7); ctx.clip();
+  for (let base = Math.floor((st.hdg - 60) / 5) * 5; base <= st.hdg + 60; base += 5) {
     const hdg = ((base % 360) + 360) % 360;
-    const x = 640 + (base - st.hdg) * 3.4;
+    const x = 640 + (base - st.hdg) * 3.1;
     if (hdg % 30 === 0) {
-      txt(ctx, dirs[hdg / 30], x, 44, "bold 17px Georgia, serif", hdg % 90 === 0 ? AMBER : CREAM, "center");
+      txt(ctx, dirs[hdg / 30], x, 38, "bold 16px Georgia, serif", hdg % 90 === 0 ? AMBER : CREAM, "center");
     } else if (hdg % 10 === 0) {
-      ctx.fillStyle = MUTED; ctx.fillRect(x - 1, 48, 2, 9);
+      ctx.fillStyle = MUTED; ctx.fillRect(x - 1, 42, 2, 7);
     }
   }
   ctx.restore();
   ctx.fillStyle = AMBER;
-  ctx.beginPath(); ctx.moveTo(632, 16); ctx.lineTo(648, 16); ctx.lineTo(640, 28); ctx.closePath(); ctx.fill();
-  txt(ctx, `${String(Math.round(st.hdg)).padStart(3, "0")}°`, 640, 62, "bold 15px Georgia, serif", "#fff3d0", "center");
+  ctx.beginPath(); ctx.moveTo(633, 13); ctx.lineTo(647, 13); ctx.lineTo(640, 23); ctx.closePath(); ctx.fill();
 }
-
-function clockPanel(ctx, st) {
-  panel(ctx, 470, 74, 340, 58);
-  txt(ctx, `CLOCK ${fmtClock(st.clockSec)}`, 486, 99, "bold 19px Georgia, serif");
-  txt(ctx, `ELAPSED ${fmtDur(st.elapsed)}`, 486, 122, "15px Georgia, serif", MUTED);
-  const left = st.trainLeft;
-  txt(ctx, `TRAIN ${st.trainClock}`, 794, 99, "bold 19px Georgia, serif", AMBER, "right");
-  txt(ctx, left >= 0 ? `${fmtDur(left)} LEFT` : "TRAIN GONE", 794, 122,
-    "bold 15px Georgia, serif", left >= 0 && left < 90 ? "#ff8a76" : GREEN, "right");
+function topChips(ctx, st) {
+  chip(ctx, 14, 12, 252, 58);
+  txt(ctx, `DAWN COURIER · SORTIE ${st.sortie.id}`, 28, 36, "bold 16.5px Georgia, serif", "#fff3d0");
+  txt(ctx, `score ${st.score.toLocaleString()} · chain ×${st.chain}`, 28, 58, "14.5px Georgia, serif", MUTED);
+  chip(ctx, 1014, 12, 252, 58);
+  txt(ctx, `${fmtClock(st.clockSec)}`, 1028, 38, "bold 21px Georgia, serif", CREAM);
+  txt(ctx, `train ${st.trainClock}`, 1252, 36, "bold 16px Georgia, serif", AMBER, "right");
+  txt(ctx, st.trainLeft >= 0 ? `${fmtDur(st.trainLeft)} LEFT` : "TRAIN GONE", 1252, 59,
+    "bold 15px Georgia, serif", st.trainLeft >= 0 && st.trainLeft < 90 ? "#ff8a76" : GREEN, "right");
+  txt(ctx, `elapsed ${fmtDur(st.elapsed)}`, 1028, 59, "13.5px Georgia, serif", MUTED);
 }
-
-function deliveryList(ctx, st) {
-  panel(ctx, 16, 14, 304, 262, `DELIVERY — SORTIE ${st.sortie.id}`);
-  let y = 60;
-  st.rings.forEach((r, i) => {
-    const isNext = i === st.ringIdx;
-    if (isNext) { ctx.fillStyle = "rgba(255,184,77,0.16)"; ctx.fillRect(24, y - 17, 288, 24); }
-    txt(ctx, r.done ? "✓" : isNext ? "▶" : "·", 32, y, "bold 16px Georgia, serif", r.done ? GREEN : AMBER);
-    txt(ctx, `Ring ${r.n}`, 56, y, "16px Georgia, serif", isNext ? "#fff3d0" : CREAM);
-    const right = r.done ? `+${r.score.toLocaleString()}` : isNext ? `${Math.round(r.dist)} m` : "1,250 max";
-    txt(ctx, right, 304, y, "15px Georgia, serif", r.done ? GREEN : MUTED, "right");
-    y += 21.5;
-  });
-  const rows = [
-    [st.dropDone ? "✓" : "◎", "Sack drop — lighthouse", st.dropDone ? "+750" : "press B"],
-    [st.ringIdx >= st.rings.length ? "▶" : "·", "Land eastbound, Port Aube", `train ${st.trainClock}`],
-  ];
-  for (const [mark, label, right] of rows) {
-    txt(ctx, mark, 32, y, "bold 16px Georgia, serif", mark === "✓" ? GREEN : AMBER);
-    txt(ctx, label, 56, y, "15px Georgia, serif");
-    txt(ctx, right, 304, y, "14px Georgia, serif", MUTED, "right");
-    y += 21.5;
+function headline(ctx, st) {
+  if (!st.headline || st.headlineT <= 0) return;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.font = "bold 57px Georgia, serif";
+  const hw = ctx.measureText(st.headline).width;
+  if (hw > 1220) ctx.font = `bold ${Math.floor(57 * 1220 / hw)}px Georgia, serif`;
+  ctx.shadowColor = "rgba(6,10,24,0.85)"; ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 4;
+  ctx.lineWidth = 9; ctx.strokeStyle = "rgba(10,18,36,0.88)";
+  ctx.strokeText(st.headline, 640, 122);
+  ctx.fillStyle = "#fff3d0";
+  ctx.fillText(st.headline, 640, 122);
+  ctx.restore();
+  if (st.banner) {
+    ctx.font = "bold 19px Georgia, serif";
+    const w = ctx.measureText(st.banner).width + 40;
+    ctx.fillStyle = "rgba(13,24,46,0.82)";
+    ctx.beginPath(); ctx.roundRect(640 - w / 2, 136, w, 34, 8); ctx.fill();
+    ctx.strokeStyle = AMBER; ctx.lineWidth = 1.6; ctx.stroke();
+    txt(ctx, st.banner, 640, 159, "bold 19px Georgia, serif", "#ffd27a", "center");
   }
 }
-
-function flightLog(ctx, st) {
-  panel(ctx, 16, 288, 304, 148, "FLIGHT LOG · ELAPSED");
-  st.log.slice(-5).forEach((line, i) => {
-    txt(ctx, line, 30, 334 + i * 22, "14.5px Georgia, serif", i === 4 ? "#fff3d0" : MUTED);
+function deliveryChips(ctx, st) {
+  const rows = st.rings.length + 2;
+  chip(ctx, 14, 186, 228, 34 + rows * 20);
+  txt(ctx, `DELIVERY — SORTIE ${st.sortie.id}`, 28, 208, "bold 14.5px Georgia, serif", AMBER);
+  let y = 230;
+  st.rings.forEach((r, i) => {
+    const isNext = i === st.ringIdx;
+    if (isNext) { ctx.fillStyle = "rgba(255,184,77,0.18)"; ctx.fillRect(20, y - 15, 216, 20); }
+    txt(ctx, r.done ? "✓" : isNext ? "▶" : "·", 28, y, "bold 14px Georgia, serif", r.done ? GREEN : AMBER);
+    txt(ctx, `Ring ${r.n}`, 48, y, "14.5px Georgia, serif", isNext ? "#fff3d0" : CREAM);
+    txt(ctx, r.done ? `+${r.score.toLocaleString()}` : isNext ? `${Math.round(r.dist)} m` : "1,250 max",
+      228, y, "13.5px Georgia, serif", r.done ? GREEN : MUTED, "right");
+    y += 20;
+  });
+  txt(ctx, st.dropDone ? "✓" : "◎", 28, y, "bold 14px Georgia, serif", st.dropDone ? GREEN : AMBER);
+  txt(ctx, "Sack — lighthouse", 48, y, "14.5px Georgia, serif");
+  txt(ctx, st.dropDone ? "+750" : "press B", 228, y, "13.5px Georgia, serif", st.dropDone ? GREEN : MUTED, "right");
+  y += 20;
+  txt(ctx, st.ringIdx >= st.rings.length ? "▶" : "·", 28, y, "bold 14px Georgia, serif", AMBER);
+  txt(ctx, "Land eastbound", 48, y, "14.5px Georgia, serif");
+  txt(ctx, st.trainClock, 228, y, "13.5px Georgia, serif", MUTED, "right");
+}
+// The mechanic card: tear % and exactly what it does to the aeroplane.
+function tearCard(ctx, st) {
+  const t = tearStats(st.damage), m = st.mods;
+  const cruise = cruiseSpeed(m.power, m.drag, t.dragFactor);
+  const clean = cruiseSpeed(m.power, m.drag, 1);
+  const bias = t.bias + (m.bias || 0);
+  const stall = Math.round(60 + m.stall - (st.flaps ? 10 : 0) + st.cargoKg * 0.18 + t.stallAdd);
+  const borrowed = BORROWABLE.filter((b) => st.borrowed && st.borrowed.has(b.id));
+  const h = 196 + borrowed.length * 22;
+  const top = 186;
+  chip(ctx, 1038, top, 228, h);
+  txt(ctx, "CANVAS TEAR", 1052, top + 24, "bold 14.5px Georgia, serif", AMBER);
+  txt(ctx, `${Math.round(st.damage)}%`, 1252, top + 28, "bold 30px Georgia, serif",
+    st.damage > 25 ? "#ff8a76" : "#ffd27a", "right");
+  bar(ctx, 1052, top + 36, 200, st.damage / 100, "#e8a56b");
+  const rows = [
+    ["CRUISE", `${cruise} km/h${st.damage > 0 ? ` (+${cruise - clean} torn)` : ""}`],
+    ["ROLL BIAS", bias === 0 ? "none — she flies true" : `${bias > 0 ? "+" : "−"}${Math.abs(bias).toFixed(1)}°/s ${bias > 0 ? "right →" : "← left"}`],
+    ["STALL", `${stall} · ${stall - (st.flaps ? 0 : 10)} flaps km/h`],
+    ["FUEL", `${Math.round(st.fuel)} / ${st.fuelCap} L`],
+    ["WIND", `${st.windDir} ${st.wind} m/s · gust ${st.gust}`],
+  ];
+  rows.forEach(([k, v], i) => {
+    const y = top + 66 + i * 24;
+    txt(ctx, k, 1052, y, "bold 12.5px Georgia, serif", MUTED);
+    txt(ctx, v, 1252, y, "bold 14.5px Georgia, serif", CREAM, "right");
+  });
+  bar(ctx, 1052, top + 174, 200, st.fuel / st.fuelCap, st.fuel < 35 ? "#ff8a76" : GREEN);
+  borrowed.forEach((b, i) => {
+    txt(ctx, `⚙ ${b.name}`, 1052, top + 208 + i * 22, "bold 13.5px Georgia, serif", "#8fd0c5");
   });
 }
-
-function systems(ctx, st) {
-  panel(ctx, 960, 14, 304, 252, "SYSTEMS");
-  const rows = [
-    ["THROTTLE", st.throttle, `${Math.round(st.throttle * 100)}%`, AMBER],
-    ["RPM", st.rpm / 1400, String(Math.round(st.rpm)), "#ffd27a"],
-    ["FUEL", st.fuel / st.fuelCap, `${Math.round(st.fuel)} / ${st.fuelCap} L`, st.fuel < 35 ? "#ff8a76" : GREEN],
-    ["CANVAS TEAR", st.damage / 100, `${Math.round(st.damage)}%`, st.damage > 25 ? "#ff8a76" : "#e8a56b"],
-    ["CARGO", st.cargoKg / 40, `${st.cargoKg} kg`, MUTED],
+function numeralBar(ctx, st) {
+  chip(ctx, 14, 676, 356, 52);
+  const cells = [
+    ["ALT", `${Math.round(st.alt)} m`], ["SPD", `${Math.round(st.speed)} km/h`],
+    ["HDG", `${String(Math.round(st.hdg)).padStart(3, "0")}° ${st.hdgName}`],
   ];
-  rows.forEach(([label, frac, val, col], i) => {
-    const y = 62 + i * 37;
-    txt(ctx, label, 976, y, "bold 13.5px Georgia, serif", MUTED);
-    txt(ctx, val, 1248, y, "bold 15px Georgia, serif", CREAM, "right");
-    bar(ctx, 976, y + 7, 272, frac, col);
+  cells.forEach(([k, v], i) => {
+    const x = 30 + i * 118;
+    txt(ctx, k, x, 696, "bold 12px Georgia, serif", MUTED);
+    txt(ctx, v, x, 720, "bold 21px Georgia, serif", "#fff3d0");
   });
-  txt(ctx, st.flaps ? "FLAPS DOWN · BRAKE SET" : "FLAPS UP", 976, 252, "bold 14px Georgia, serif",
-    st.flaps ? AMBER : MUTED);
 }
 
 const hashXY = (x, y) => {
@@ -171,8 +216,11 @@ function chartLabel(ctx, text, x, y, align = "center", col = "#fff3d0") {
 }
 
 function minimap(ctx, st) {
-  panel(ctx, 960, 278, 304, 158, "ROUTE CHART");
-  const mx = 976, my = 318, mw = 272, mh = 104;
+  const borrowed = st.borrowed ? st.borrowed.size : 0;
+  const top = 394 + borrowed * 22;
+  chip(ctx, 1038, top, 228, 128);
+  txt(ctx, "ROUTE CHART", 1052, top + 22, "bold 13.5px Georgia, serif", AMBER);
+  const mx = 1050, my = top + 30, mw = 204, mh = 88;
   const px = (x) => mx + ((x + 2400) / 5600) * mw;
   const py = (y) => my + mh - ((y + 1600) / 3600) * mh;
   drawChart(ctx, mx, my, mw, mh, -2400, 3200, -1600, 2000, 68, 26);
@@ -201,114 +249,58 @@ function minimap(ctx, st) {
   chartLabel(ctx, "PORT AUBE", px(TOWN.x) - 10, py(TOWN.y) - 30, "right");
 }
 
-function tapes(ctx, st) {
-  for (const side of [0, 1]) {
-    const x = side ? 900 : 336;
-    ctx.fillStyle = "rgba(13,24,46,0.72)";
-    ctx.beginPath(); ctx.roundRect(x, 196, 46, 272, 8); ctx.fill();
-    ctx.strokeStyle = "rgba(255,184,77,0.4)"; ctx.stroke();
-    const val = side ? st.speed : st.alt;
-    const step = side ? 20 : 100;
-    ctx.save(); ctx.beginPath(); ctx.roundRect(x, 196, 46, 272, 8); ctx.clip();
-    for (let v = Math.max(0, Math.floor((val - step * 3) / step) * step); v < val + step * 3.4; v += step) {
-      const y = 332 - (v - val) * (side ? 2.6 : 0.52);
-      ctx.fillStyle = MUTED; ctx.fillRect(x + 4, y, 12, 2);
-      txt(ctx, String(v), x + 42, y + 4, "11.5px Georgia, serif", MUTED, "right");
-    }
-    ctx.restore();
-    ctx.fillStyle = AMBER;
-    ctx.beginPath(); ctx.roundRect(x - 3, 316, 52, 32, 6); ctx.fill();
-    txt(ctx, String(Math.round(val)), x + 23, 339, "bold 19px Georgia, serif", "#1c1408", "center");
-    txt(ctx, side ? "KM/H" : "ALT M", x + 23, 190, "bold 12px Georgia, serif", AMBER, "center");
-  }
-}
-
-function bigNumerals(ctx, st) {
-  panel(ctx, 16, 448, 304, 152);
-  const rows = [
-    ["ALT", `${Math.round(st.alt)}`, "m"], ["SPD", `${Math.round(st.speed)}`, "km/h"],
-    ["HDG", `${String(Math.round(st.hdg)).padStart(3, "0")}°`, st.hdgName],
-  ];
-  rows.forEach(([label, val, unit], i) => {
-    const y = 492 + i * 48;
-    txt(ctx, label, 34, y, "bold 17px Georgia, serif", MUTED);
-    txt(ctx, val, 196, y + 4, "bold 40px Georgia, serif", "#fff3d0", "right");
-    txt(ctx, unit, 212, y, "15px Georgia, serif", MUTED);
-  });
-}
-
-function conditionChips(ctx, st) {
-  panel(ctx, 960, 448, 304, 152, "CONDITIONS");
-  const rows = [
-    ["WIND", `${st.windDir} ${st.wind} m/s · gust ${st.gust}`],
-    ["THERMAL", st.thermal > 0.2 ? `+${st.thermal.toFixed(1)} m/s lift` : "none here"],
-    ["CHAIN", `×${st.chain} rings clean`],
-    ["SCORE", st.score.toLocaleString()],
-    ["MAIL SACK", st.dropDone ? "delivered ✓" : st.sackReady ? "ready — press B" : "away…"],
-  ];
-  rows.forEach(([label, val], i) => {
-    const y = 492 + i * 24;
-    txt(ctx, label, 976, y, "bold 13.5px Georgia, serif", MUTED);
-    txt(ctx, val, 1248, y, "bold 15.5px Georgia, serif", CREAM, "right");
-  });
-}
-
 export function drawHUD(ctx, st) {
-  compass(ctx, st); clockPanel(ctx, st);
-  deliveryList(ctx, st); flightLog(ctx, st);
-  systems(ctx, st); minimap(ctx, st); tapes(ctx, st);
-  bigNumerals(ctx, st); conditionChips(ctx, st);
-  // objective banner
-  if (st.banner) {
-    ctx.font = "bold 21px Georgia, serif";
-    const w = ctx.measureText(st.banner).width + 44;
-    ctx.fillStyle = "rgba(13,24,46,0.85)";
-    ctx.beginPath(); ctx.roundRect(640 - w / 2, 140, w, 40, 9); ctx.fill();
-    ctx.strokeStyle = AMBER; ctx.lineWidth = 1.8; ctx.stroke();
-    txt(ctx, st.banner, 640, 167, "bold 21px Georgia, serif", "#ffd27a", "center");
+  compass(ctx, st); topChips(ctx, st); headline(ctx, st);
+  if (st.view !== "cockpit") {
+    deliveryChips(ctx, st); tearCard(ctx, st); minimap(ctx, st); numeralBar(ctx, st);
   }
   // radio subtitle bar
-  ctx.fillStyle = "rgba(10,18,36,0.88)";
-  ctx.beginPath(); ctx.roundRect(360, 662, 560, 34, 8); ctx.fill();
+  ctx.fillStyle = "rgba(10,18,36,0.85)";
+  ctx.beginPath(); ctx.roundRect(392, 694, 560, 34, 8); ctx.fill();
   ctx.strokeStyle = "rgba(255,184,77,0.5)"; ctx.stroke();
-  txt(ctx, "RADIO", 378, 684, "bold 13px Georgia, serif", AMBER);
-  txt(ctx, st.radio, 436, 685, "italic 16.5px Georgia, serif", CREAM);
-  // bottom gauge row
-  ctx.fillStyle = "rgba(10,18,36,0.9)"; ctx.fillRect(0, 704, 1280, 96);
-  ctx.fillStyle = AMBER; ctx.fillRect(0, 704, 1280, 2.4);
-  const gauges = [
-    ["ALT", st.alt / 800, String(Math.round(st.alt))],
-    ["SPD", st.speed / 200, String(Math.round(st.speed))],
-    ["HDG", st.hdg / 360, `${String(Math.round(st.hdg)).padStart(3, "0")}°`],
-    ["RPM", st.rpm / 1400, String(Math.round(st.rpm))],
-    ["FUEL", st.fuel / st.fuelCap, `${Math.round(st.fuel)}L`],
-    ["VARIO", 0.5 + st.vspeed / 24, (st.vspeed >= 0 ? "+" : "") + st.vspeed.toFixed(1)],
-  ];
-  gauges.forEach(([label, frac, text], i) => drawGauge(ctx, 412 + i * 92, 752, 40, label, frac, text));
-  txt(ctx, "←→ roll · ↑↓ pitch · Shift/Ctrl throttle", 24, 742, "14.5px Georgia, serif", MUTED);
-  txt(ctx, "Space flaps · B drop sack · C camera", 24, 768, "14.5px Georgia, serif", MUTED);
-  txt(ctx, st.view === "cockpit" ? "COCKPIT VIEW" : "CHASE VIEW", 1256, 742, "bold 15px Georgia, serif", AMBER, "right");
-  txt(ctx, "P pause · H help · M mute · R restart", 1256, 768, "14.5px Georgia, serif", MUTED, "right");
+  txt(ctx, "RADIO", 410, 716, "bold 13px Georgia, serif", AMBER);
+  txt(ctx, st.radio, 468, 717, "italic 16px Georgia, serif", CREAM);
+  // bottom volume banner: the density lives here now
+  ctx.fillStyle = "rgba(10,18,36,0.92)"; ctx.fillRect(0, 736, 1280, 64);
+  ctx.fillStyle = AMBER; ctx.fillRect(0, 736, 1280, 2.6);
+  txt(ctx, VOLUME_BANNER, 640, 766, "bold 26px Georgia, serif", AMBER, "center");
+  txt(ctx, "tear her, she flies faster — and rolls right on her own · fix her, or borrow his parts",
+    640, 790, "italic 15px Georgia, serif", "#d8e2f2", "center");
+  txt(ctx, "←→ roll · ↑↓ pitch · Shift throttle", 24, 762, "13px Georgia, serif", MUTED);
+  txt(ctx, "Space flaps · B sack · C camera", 24, 786, "13px Georgia, serif", MUTED);
+  txt(ctx, st.view === "cockpit" ? "COCKPIT" : "CHASE", 1256, 762, "bold 15px Georgia, serif", AMBER, "right");
+  txt(ctx, "P pause · H help · M mute", 1256, 786, "13px Georgia, serif", MUTED, "right");
   if (st.warning) {
-    txt(ctx, st.warning, 640, 640, "bold 24px Georgia, serif", "#ff8a76", "center");
+    ctx.save(); ctx.textAlign = "center";
+    ctx.font = "bold 26px Georgia, serif";
+    ctx.lineWidth = 7; ctx.strokeStyle = "rgba(10,18,36,0.85)";
+    ctx.strokeText(st.warning, 640, 668);
+    ctx.fillStyle = "#ff8a76"; ctx.fillText(st.warning, 640, 668);
+    ctx.restore();
   }
 }
 
 export function drawDecisionCard(ctx, st) {
-  // compact + high, so the lit strip owns the centre of the approach
-  const x = 430, y = 186, w = 420, h = 116;
-  ctx.fillStyle = "rgba(20,30,54,0.94)";
+  // a real tradeoff, priced in the mechanic's own numbers
+  const t = tearStats(st.damage), m = st.mods;
+  const stall = Math.round(60 + m.stall - (st.flaps ? 10 : 0) + st.cargoKg * 0.18 + t.stallAdd);
+  const bias = t.bias + (m.bias || 0);
+  const altCx = (ALT_STRIP.x0 + ALT_STRIP.x1) / 2;
+  const distKm = Math.hypot(altCx - st.x, ALT_STRIP.y - st.y) / 1000;
+  const divertFuel = Math.round(distKm * 6);
+  const divertTime = Math.round(distKm * 1000 / 23);
+  const x = 340, y = 182, w = 600, h = 156;
+  ctx.fillStyle = "rgba(16,26,48,0.94)";
   ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill();
-  ctx.strokeStyle = AMBER; ctx.lineWidth = 2.4; ctx.stroke();
-  txt(ctx, "ROUTE DECISION — FINAL APPROACH", 640, y + 26, "bold 17px Georgia, serif", AMBER, "center");
-  const landFuel = Math.round(st.fuel);
-  const goFuel = Math.round(st.fuel - 18);
-  txt(ctx, `1  LAND NOW`, x + 26, y + 56, "bold 19px Georgia, serif", GREEN);
-  txt(ctx, `fuel left ${landFuel} L · train caught`, x + 182, y + 56, "15px Georgia, serif");
-  txt(ctx, `2  GO AROUND`, x + 26, y + 84, "bold 19px Georgia, serif", "#ff8a76");
-  txt(ctx, `−18 L → ${goFuel} L · +2:10 · train missed`, x + 182, y + 84, "15px Georgia, serif");
-  txt(ctx, `Wind ${st.windDir} ${st.wind} m/s across the strip · canvas tear ${Math.round(st.damage)}%`,
-    640, y + 106, "13px Georgia, serif", MUTED, "center");
+  ctx.strokeStyle = AMBER; ctx.lineWidth = 2.6; ctx.stroke();
+  txt(ctx, `FINAL APPROACH — TEAR ${Math.round(st.damage)}%, ${st.windDir} CROSSWIND ${st.wind} m/s`,
+    640, y + 30, "bold 19px Georgia, serif", AMBER, "center");
+  txt(ctx, "1  LAND HERE — PORT AUBE 09", x + 28, y + 64, "bold 20px Georgia, serif", GREEN);
+  txt(ctx, `stall ${stall} km/h · bias ${bias >= 0 ? "+" : "−"}${Math.abs(bias).toFixed(1)}°/s · train ${st.trainLeft >= 0 ? `caught ${fmtDur(st.trainLeft)}` : "gone"} · fuel ${Math.round(st.fuel)} L`,
+    x + 28, y + 90, "15.5px Georgia, serif", CREAM);
+  txt(ctx, "2  DIVERT — ÎLE BRUME STRIP", x + 28, y + 118, "bold 20px Georgia, serif", "#ff8a76");
+  txt(ctx, `${distKm.toFixed(1)} km NW · −${divertFuel} L → ${Math.round(st.fuel - divertFuel)} L · +${fmtDur(divertTime)} · train missed · no crosswind`,
+    x + 28, y + 142, "15.5px Georgia, serif", CREAM);
 }
 
 // ---- campaign chart ----------------------------------------------------------
@@ -321,8 +313,8 @@ export function drawCampaign(ctx, st, hits) {
   ctx.fillStyle = AMBER; ctx.fillRect(0, 88, 1280, 3);
   txt(ctx, "DAWN COURIER", 26, 42, "bold 36px Georgia, serif", "#fff3d0");
   txt(ctx, "NINE SORTIES · PORT AUBE AERO POSTE · 1918", 28, 70, "bold 15px Georgia, serif", AMBER);
-  txt(ctx, VOLUME_BANNER, 640, 40, "bold 25px Georgia, serif", AMBER, "center");
-  txt(ctx, "every sortie, refit and feat below is real and flyable", 640, 68, "italic 15px Georgia, serif", MUTED, "center");
+  txt(ctx, VOLUME_BANNER, 640, 40, "bold 19px Georgia, serif", AMBER, "center");
+  txt(ctx, "tear her, she flies faster — and rolls right on her own", 640, 68, "italic 15.5px Georgia, serif", "#ffd27a", "center");
   txt(ctx, `✉ ${st.stamps.toLocaleString()} STAMPS`, 1252, 42, "bold 25px Georgia, serif", "#fff3d0", "right");
   txt(ctx, `canvas tear ${Math.round(st.damage)}% · repair ${Math.round(st.damage) * 4} stamps [T]`,
     1252, 70, "15px Georgia, serif", st.damage > 0 ? "#ff8a76" : GREEN, "right");
@@ -379,10 +371,11 @@ export function drawCampaign(ctx, st, hits) {
     [`Route`, s.route], [`Cargo`, s.cargo], [`Weather`, `${s.weather} · wind ${s.wind} m/s`],
     [`Deadline`, `train departs ${s.deadlineMin}:00 after takeoff`],
     [`Reward`, `${s.reward} stamps + ring points`],
+    [`Canvas`, `tear ${Math.round(st.damage)}% · cruise ${cruiseSpeed(st.mods.power, st.mods.drag, tearStats(st.damage).dragFactor)} km/h · bias +${tearStats(st.damage).bias.toFixed(1)}°/s`],
   ];
   detail.forEach(([k, v], i) => {
-    txt(ctx, k, 444, 542 + i * 24, "bold 14.5px Georgia, serif", MUTED);
-    txt(ctx, v, 836, 542 + i * 24, "15.5px Georgia, serif", CREAM, "right");
+    txt(ctx, k, 444, 538 + i * 22, "bold 14.5px Georgia, serif", MUTED);
+    txt(ctx, v, 836, 538 + i * 22, "15.5px Georgia, serif", CREAM, "right");
   });
 
   // refit grid
@@ -520,6 +513,139 @@ export function drawResult(ctx, st) {
   txt(ctx, "ENTER — campaign chart      R — fly it again", 470, 736, "bold 16.5px Georgia, serif", faded, "center");
 }
 
+
+// ---- hangar: fix her, or borrow his parts -----------------------------------
+export function drawHangar(ctx, st, hits) {
+  const t = tearStats(st.damage), m = st.mods;
+  const cruiseTorn = cruiseSpeed(m.power, m.drag, t.dragFactor);
+  const cruiseFixed = cruiseSpeed(m.power, m.drag, 1);
+  const wing = BORROWABLE[0];
+  const cruiseWing = cruiseSpeed(m.power, m.drag * wing.mods.drag, 1);
+  const stallBase = Math.round(60 + m.stall - 10 + st.cargoKg * 0.18); // flaps-down, as on final
+  const stallNow = Math.round(60 + m.stall - 10 + st.cargoKg * 0.18 + t.stallAdd);
+  const repairCost = Math.round(st.damage) * 4;
+  // hangar interior: dawn through the arched doors, trusses, floor
+  const bg = ctx.createLinearGradient(0, 0, 0, 800);
+  bg.addColorStop(0, "#1a2233"); bg.addColorStop(0.62, "#2c2a30"); bg.addColorStop(1, "#17140f");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 1280, 800);
+  const glow = ctx.createRadialGradient(640, 400, 60, 640, 400, 560);
+  glow.addColorStop(0, "rgba(255,190,110,0.5)"); glow.addColorStop(1, "rgba(255,190,110,0)");
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, 1280, 800);
+  ctx.fillStyle = "#3d3428"; // arched door opening with dawn sky
+  ctx.beginPath();
+  ctx.moveTo(430, 560); ctx.lineTo(430, 300); ctx.quadraticCurveTo(640, 150, 850, 300);
+  ctx.lineTo(850, 560); ctx.closePath(); ctx.fill();
+  const sky = ctx.createLinearGradient(0, 180, 0, 560);
+  sky.addColorStop(0, "#7d94b8"); sky.addColorStop(0.6, "#e8a56b"); sky.addColorStop(1, "#f7c98a");
+  ctx.fillStyle = sky;
+  ctx.beginPath();
+  ctx.moveTo(446, 560); ctx.lineTo(446, 306); ctx.quadraticCurveTo(640, 168, 834, 306);
+  ctx.lineTo(834, 560); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#f9e2ae"; ctx.beginPath(); ctx.arc(716, 452, 34, 0, 7); ctx.fill(); // rising sun
+  ctx.strokeStyle = "rgba(30,24,18,0.85)"; ctx.lineWidth = 7; // door frame + trusses
+  ctx.beginPath(); ctx.moveTo(430, 560); ctx.lineTo(430, 300);
+  ctx.quadraticCurveTo(640, 150, 850, 300); ctx.lineTo(850, 560); ctx.stroke();
+  ctx.lineWidth = 5;
+  for (const x of [120, 300, 980, 1160]) {
+    ctx.beginPath(); ctx.moveTo(x, 560); ctx.lineTo(x, 130); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, 130); ctx.lineTo(640, 44); ctx.stroke();
+  }
+  ctx.fillStyle = "#241e16"; ctx.fillRect(0, 560, 1280, 240); // floor
+  ctx.strokeStyle = "rgba(255,205,140,0.14)"; ctx.lineWidth = 2;
+  for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.moveTo(0, 584 + i * 32); ctx.lineTo(1280, 584 + i * 32); ctx.stroke(); }
+  // hanging lamps
+  for (const lx of [210, 1070]) {
+    ctx.strokeStyle = "#14100b"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(lx, 96); ctx.lineTo(lx, 168); ctx.stroke();
+    ctx.fillStyle = "#2c241c"; ctx.beginPath();
+    ctx.moveTo(lx - 30, 196); ctx.lineTo(lx + 30, 196); ctx.lineTo(lx + 12, 166); ctx.lineTo(lx - 12, 166);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#ffd98a"; ctx.beginPath(); ctx.arc(lx, 200, 9, 0, 7); ctx.fill();
+    const lg = ctx.createRadialGradient(lx, 206, 4, lx, 206, 130);
+    lg.addColorStop(0, "rgba(255,205,120,0.4)"); lg.addColorStop(1, "rgba(255,205,120,0)");
+    ctx.fillStyle = lg; ctx.fillRect(lx - 130, 76, 260, 260);
+  }
+  // headline + continuity line
+  ctx.save(); ctx.textAlign = "center";
+  ctx.font = "bold 52px Georgia, serif";
+  ctx.lineWidth = 9; ctx.strokeStyle = "rgba(8,12,24,0.9)";
+  ctx.strokeText("FIX HER — OR BORROW HIS WING?", 640, 76);
+  ctx.fillStyle = "#fff3d0"; ctx.fillText("FIX HER — OR BORROW HIS WING?", 640, 76);
+  ctx.restore();
+  const r = st.result;
+  txt(ctx, r ? `landed ${r.landed} · train ${r.trainNote} · score ${r.total.toLocaleString()} · balance ${st.stamps.toLocaleString()} stamps`
+             : `balance ${st.stamps.toLocaleString()} stamps`,
+    640, 108, "bold 17px Georgia, serif", "#ffd27a", "center");
+  // chalkboard: the tear, priced
+  ctx.fillStyle = "#22392e"; ctx.beginPath(); ctx.roundRect(30, 132, 300, 196, 8); ctx.fill();
+  ctx.strokeStyle = "#8a6b44"; ctx.lineWidth = 5; ctx.stroke();
+  txt(ctx, "CANVAS TEAR", 52, 168, "bold 17px Georgia, serif", "#f5eeda");
+  txt(ctx, `${Math.round(st.damage)}%`, 308, 172, "bold 34px Georgia, serif", "#ffb84d", "right");
+  const board = [
+    [`cruise now`, `${cruiseTorn} km/h`],
+    [`if repaired`, `${cruiseFixed} km/h`],
+    [`roll bias`, `+${t.bias.toFixed(1)}°/s right`],
+    [`stall, flaps down`, `${stallNow} km/h`],
+    [`repair bill`, `${repairCost} stamps`],
+  ];
+  board.forEach(([k, v], i) => {
+    txt(ctx, k, 52, 202 + i * 25, "15.5px Georgia, serif", "#cfe0d4");
+    txt(ctx, v, 308, 202 + i * 25, "bold 15.5px Georgia, serif", "#fff3d0", "right");
+  });
+  // mail crates + sacks, left foreground
+  for (const [cx, cy, cw] of [[64, 500, 92], [150, 516, 76], [96, 452, 70]]) {
+    ctx.fillStyle = "#7d5a38"; ctx.fillRect(cx, cy, cw, 52);
+    ctx.strokeStyle = "#4e3720"; ctx.lineWidth = 3; ctx.strokeRect(cx, cy, cw, 52);
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + cw, cy + 52);
+    ctx.moveTo(cx + cw, cy); ctx.lineTo(cx, cy + 52); ctx.stroke();
+  }
+  txt(ctx, "AERO POSTE", 110, 532, "bold 13px Georgia, serif", "#f5eeda", "center");
+  // our aeroplane centre, torn wing to camera; rival's teal machine right
+  ctx.fillStyle = "rgba(0,0,0,0.4)";
+  ctx.beginPath(); ctx.ellipse(560, 566, 300, 26, 0, 0, 7); ctx.fill();
+  drawBiplane(ctx, 560, 428, 0.98, 0.02, st.time, { damage: st.damage, borrowed: [...(st.borrowed || [])] });
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.beginPath(); ctx.ellipse(1024, 540, 168, 17, 0, 0, 7); ctx.fill();
+  drawBiplane(ctx, 1024, 442, 0.56, -0.03, st.time, { rival: true });
+  ctx.fillStyle = "rgba(10,20,40,0.85)";
+  ctx.beginPath(); ctx.roundRect(902, 512, 244, 28, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(127,181,173,0.85)"; ctx.lineWidth = 1.4; ctx.stroke();
+  txt(ctx, "RIVAL — HIS WING FITS YOURS", 1024, 531, "bold 14.5px Georgia, serif", "#bfe6df", "center");
+  // the two big choices
+  const card = (x, title, price, lines, col, action) => {
+    ctx.fillStyle = "rgba(13,24,46,0.95)";
+    ctx.beginPath(); ctx.roundRect(x, 592, 592, 118, 12); ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 2.6; ctx.stroke();
+    txt(ctx, title, x + 26, 632, "bold 25px Georgia, serif", col);
+    txt(ctx, price, x + 566, 632, "bold 25px Georgia, serif", "#fff3d0", "right");
+    lines.forEach((ln, i) => txt(ctx, ln, x + 26, 662 + i * 26, "16.5px Georgia, serif", CREAM));
+    hits.push({ x, y: 592, w: 592, h: 118, action });
+  };
+  card(30, "1  FIX HER", `${repairCost} stamps`, [
+    `tear ${Math.round(st.damage)}% → 0 · cruise ${cruiseTorn} → ${cruiseFixed} km/h`,
+    `bias +${t.bias.toFixed(1)}°/s → 0 · stall ${stallNow} → ${stallBase} km/h · she flies true`,
+  ], GREEN, "fix");
+  card(658, "2  BORROW HIS WING", "0 stamps", [
+    `his teal wing bolted on · cruise ${cruiseWing} km/h · stall ${stallBase + wing.mods.stall} km/h`,
+    `but she rolls left −1.8°/s now — his aeroplane's habit, your problem`,
+  ], "#8fd0c5", "bwing");
+  // smaller borrow chips + fly as-is
+  const chips = [
+    ["3  HIS ROTARY: +14% thrust · fuel +18%", "bmotor"],
+    ["4  HIS TAIL: +16% roll · bias +0.9°/s", "btail"],
+    ["ENTER  FLY HER AS SHE IS", "skip"],
+  ];
+  chips.forEach(([label, action], i) => {
+    const x = 30 + i * 412;
+    ctx.fillStyle = "rgba(13,24,46,0.9)";
+    ctx.beginPath(); ctx.roundRect(x, 722, 396, 40, 9); ctx.fill();
+    ctx.strokeStyle = "rgba(255,184,77,0.55)"; ctx.lineWidth = 1.6; ctx.stroke();
+    txt(ctx, label, x + 198, 748, "bold 15.5px Georgia, serif", "#ffd27a", "center");
+    hits.push({ x, y: 722, w: 396, h: 40, action });
+  });
+  txt(ctx, VOLUME_BANNER, 640, 790, "bold 19px Georgia, serif", AMBER, "center");
+}
+
 export function drawHelp(ctx) {
   ctx.fillStyle = "rgba(8,14,28,0.72)"; ctx.fillRect(0, 0, 1280, 800);
   panel(ctx, 340, 130, 600, 540, "HOW TO FLY THE DAWN COURIER");
@@ -531,8 +657,10 @@ export function drawHelp(ctx) {
     ["Flaps / brake", "Space — slower stall, shorter landing"],
     ["Mail sack", "B over the lighthouse mark — parachute does the rest"],
     ["Camera", "C — chase view ⇄ wood-and-brass cockpit"],
-    ["Decision", "1 land now · 2 go around (fuel and train maths shown)"],
+    ["Decision", "1 land torn in the crosswind · 2 divert Île Brume (train missed)"],
+    ["Hangar", "after landing: 1 fix her · 2 borrow his wing · 3/4 his rotary/tail"],
     ["Landing", "Eastbound on the Port Aube strip, gentle sink, slow"],
+    ["Tear", "torn canvas = faster cruise, right roll bias, earlier stall"],
     ["Goal", "Thread every ring, drop the sack, beat the train"],
     ["", "P pause · H help · M mute · R restart · Esc campaign"],
   ];

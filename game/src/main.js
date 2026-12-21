@@ -6,10 +6,10 @@
 // Screens: campaign chart -> flight (chase/cockpit) -> result ledger.
 // Deterministic screenshot scenes: ?shot=chase|campaign|landing|result
 
-import { SORTIES, REFITS, FEATS, RUN, TAKEOFF_SEC, fmtClock, fmtDur } from "./data.js";
-import { drawSky, drawTerrain, drawObjects, drawClouds, makeCamera, project, groundHeight, RUNWAY, DROP_ZONE } from "./world.js";
+import { SORTIES, REFITS, FEATS, BORROWABLE, RUN, TAKEOFF_SEC, tearStats, fmtClock, fmtDur } from "./data.js";
+import { drawSky, drawTerrain, drawObjects, drawClouds, makeCamera, project, groundHeight, RUNWAY, ALT_STRIP, DROP_ZONE } from "./world.js";
 import { drawBiplane, drawCockpit, drawRing, drawBalloon, drawThermal, drawSack } from "./plane.js";
-import { drawHUD, drawCampaign, drawResult, drawDecisionCard, drawHelp } from "./hud.js";
+import { drawHUD, drawCampaign, drawResult, drawHangar, drawDecisionCard, drawHelp } from "./hud.js";
 import { ensureAudio, updateAudio, setMuted, sfx } from "./audio.js";
 
 const canvas = document.getElementById("game");
@@ -42,7 +42,7 @@ function makeRings(sortie) {
 const st = {
   screen: "campaign", view: "chase", paused: false, help: false, muted: false,
   sortie: SORTIES[3], rings: [], ringIdx: 0, stamps: 1240,
-  owned: new Set(["prop", "compass", "scarf"]),
+  owned: new Set(["prop", "compass", "scarf"]), borrowed: new Set(), headline: "", headlineT: 0,
   feats: new Set(["First Delivery", "Ring Threader", "Thermal Rider",
     "Balloon Slalom", "Rival Outrun", "Dawn Patrol", "Crosswind Landing"]),
   x: -1650, y: 700, alt: 330, hdg: 78, pitch: 2, roll: 0, speed: 112, vspeed: 0,
@@ -57,13 +57,15 @@ const st = {
 st.rings = makeRings(st.sortie);
 
 function computeMods() {
-  const m = { power: 1, drag: 1, roll: 1, wear: 1, tank: 0, stall: 0, gear: 0, sack: 0, lamp: 0, luck: 1, needle: 0 };
-  for (const r of REFITS) if (st.owned.has(r.id)) {
-    for (const [k, v] of Object.entries(r.mods)) {
-      if (k === "tank" || k === "stall" || k === "gear" || k === "sack" || k === "lamp" || k === "needle") m[k] += v;
+  const m = { power: 1, drag: 1, roll: 1, wear: 1, tank: 0, stall: 0, gear: 0, sack: 0, lamp: 0, luck: 1, needle: 0, bias: 0, fuelUse: 1 };
+  const apply = (mods) => {
+    for (const [k, v] of Object.entries(mods)) {
+      if (k === "tank" || k === "stall" || k === "gear" || k === "sack" || k === "lamp" || k === "needle" || k === "bias") m[k] += v;
       else m[k] *= v;
     }
-  }
+  };
+  for (const r of REFITS) if (st.owned.has(r.id)) apply(r.mods);
+  for (const b of BORROWABLE) if (st.borrowed.has(b.id)) apply(b.mods);
   st.mods = m;
   st.fuelCap = 180 + m.tank;
   return m;
@@ -87,7 +89,8 @@ function startSortie() {
   st.wind = s.wind; st.gust = s.gust; st.score = 0; st.chain = 0;
   st.dropDone = false; st.sackReady = true; st.sack = null; st.flaps = false;
   st.log = []; st.trace = []; st.ringTimes = [];
-  st.banner = `SORTIE ${s.id} — ${s.name.toUpperCase()}`;
+  st.headline = "TEAR HER, SHE FLIES FASTER."; st.headlineT = 7;
+  st.banner = `SORTIE ${s.id} — ${s.name.toUpperCase()} · TRAIN ${st.trainClock}`;
   st.radio = `“${s.cargo}. Train at ${st.trainClock}. Godspeed, courier.”`;
   logLine(`airborne, ${s.cargo}`);
   statusEl.textContent = `Flying sortie ${s.id}: ${s.name}`;
@@ -160,13 +163,15 @@ function setupShot(name) {
     st.rings[0].done = true; st.rings[0].score = 1250;
     st.rings[1].done = true; st.rings[1].score = 1250;
     st.ringIdx = 2; st.score = 2500; st.chain = 2; st.thermal = 2.1;
+    st.headline = "TEAR HER, SHE FLIES FASTER."; st.headlineT = 99;
     st.banner = "RING 3 OF 8 — THREAD THE GOLD HOOP";
     st.radio = "“Rival mail plane on your right — mind the balloon.”";
     st.log = ["0:00  airborne, letters + film", "0:41  ring 1 threaded  +1,250",
       "1:18  ring 2 threaded  +1,250", "1:31  thermal lift  +2.1 m/s",
       "1:47  rival abeam, balloon ahead"];
   } else if (name === "landing") {
-    st.screen = "flight"; st.time = 21.7;
+    st.screen = "flight"; st.view = "cockpit"; st.time = 21.7;
+    st.headline = "LAND HER TORN — OR MISS THE TRAIN."; st.headlineT = 99;
     st.x = 520; st.y = -650; st.alt = 82; st.hdg = 90; st.pitch = -3; st.roll = 0.03;
     st.speed = 86; st.vspeed = -2.4; st.throttle = 0.34; st.rpm = 760; st.flaps = true;
     st.fuel = RUN.fuelLanding; st.damage = RUN.damagePct;
@@ -174,14 +179,14 @@ function setupShot(name) {
     st.rings.forEach((r, i) => { r.done = true; r.score = RUN.ringScores[i]; });
     st.ringIdx = 8; st.score = 10000; st.chain = 8; st.dropDone = true; st.sackReady = false;
     st.decision = true; st.thermal = 0;
-    st.banner = "FINAL APPROACH — PORT AUBE STRIP 09";
+    st.banner = "";
     st.radio = "“Wind NW 6 across the strip. Train in 1:22 — bring her in.”";
     st.log = ["5:52  ring 8 threaded  +1,000", "6:04  sack away — on the mark +750",
       "6:19  flaps down, gear skids ready", "6:31  approach lights in sight",
       "6:38  final — decision, courier"];
     st.rival = { x: 1500, y: 260, z: 420, hdg: 120, t: 0 };
     st.balloon = { x: -2400, y: 900, z: 560 };
-  } else if (name === "result") {
+  } else if (name === "result" || name === "hangar") {
     st.screen = "result"; st.time = 4; st.damage = RUN.damagePct; st.fuel = RUN.fuelEnd;
     st.elapsed = 412; st.clockSec = TAKEOFF_SEC + 412; st.trainLeft = 68;
     st.rings.forEach((r, i) => { r.done = true; r.score = RUN.ringScores[i]; });
@@ -211,6 +216,7 @@ function setupShot(name) {
       payTotal: RUN.payTotal, stampsBefore: RUN.stampsBefore,
     });
     st.stamps = RUN.stampsBefore + RUN.payTotal;
+    if (name === "hangar") { st.screen = "hangar"; st.time = 6.2; }
   }
   st.hdgName = hdgName(st.hdg);
   st.rings.forEach((r) => { r.dist = Math.hypot(r.x - st.x, r.y - st.y); });
@@ -223,21 +229,24 @@ let mouseSteer = null;
 function update(dt) {
   if (st.screen !== "flight" || st.paused || st.help) return;
   st.time += dt;
+  if (st.headlineT > 0) st.headlineT -= dt;
   const m = st.mods;
   const rollIn = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0)
     + (mouseSteer ? mouseSteer.roll : 0);
   const pitchIn = (keys.has("arrowup") || keys.has("w") ? 1 : 0) - (keys.has("arrowdown") || keys.has("s") ? 1 : 0)
     + (mouseSteer ? mouseSteer.pitch : 0);
-  st.roll += (Math.max(-1, Math.min(1, rollIn)) * 0.85 - st.roll) * Math.min(1, dt * 3.2);
+  // torn right wing lifts less: she rolls right on her own
+  const tear = tearStats(st.damage);
+  st.roll += (Math.max(-1, Math.min(1, rollIn)) * 0.85 + st.damage * 0.006 - st.roll) * Math.min(1, dt * 3.2);
   st.pitch += (Math.max(-1, Math.min(1, pitchIn)) * 13 - st.pitch) * Math.min(1, dt * 2.4);
   if (keys.has("shift")) st.throttle = Math.min(1, st.throttle + dt * 0.55);
   if (keys.has("control")) st.throttle = Math.max(0, st.throttle - dt * 0.55);
-  const stallSpeed = 60 + m.stall - (st.flaps ? 10 : 0) + st.cargoKg * 0.18;
+  const stallSpeed = 60 + m.stall - (st.flaps ? 10 : 0) + st.cargoKg * 0.18 + tear.stallAdd;
   const stalled = st.speed < stallSpeed;
   if (stalled) st.pitch -= dt * 16;
-  st.hdg = (st.hdg + st.roll * 26 * m.roll * (112 / Math.max(60, st.speed)) * dt + 360) % 360;
+  st.hdg = (st.hdg + (st.roll * 26 * m.roll * (112 / Math.max(60, st.speed)) + tear.bias + m.bias) * dt + 360) % 360;
   const thrust = st.throttle * 34 * m.power;
-  const drag = (st.speed - 52) * 0.24 * m.drag + (st.flaps ? 7 : 0) + Math.abs(st.roll) * 4;
+  const drag = (st.speed - 52) * 0.24 * m.drag * tear.dragFactor + (st.flaps ? 7 : 0) + Math.abs(st.roll) * 4;
   st.speed += (thrust - drag - Math.sin(st.pitch * Math.PI / 180) * 46) * dt;
   st.speed = Math.max(28, Math.min(196, st.speed));
   st.rpm = 420 + st.throttle * 980;
@@ -252,7 +261,7 @@ function update(dt) {
   const hRad = st.hdg * Math.PI / 180, ms = st.speed / 3.6;
   st.x += (Math.sin(hRad) * ms + st.wind * 0.707) * dt;   // NW wind pushes SE
   st.y += (Math.cos(hRad) * ms - st.wind * 0.707) * dt;
-  st.fuel = Math.max(0, st.fuel - st.throttle * 0.21 * dt);
+  st.fuel = Math.max(0, st.fuel - st.throttle * 0.21 * m.fuelUse * dt);
   if (st.fuel <= 0) st.throttle = 0;
   st.elapsed += dt; st.clockSec = TAKEOFF_SEC + st.elapsed;
   st.trainLeft = st.sortie.deadlineMin * 60 - st.elapsed;
@@ -322,8 +331,10 @@ function update(dt) {
   // touchdown / crash
   if (st.alt <= ground + 2.5 && st.vspeed < 1) {
     st.alt = ground + 2.5;
-    const onStrip = st.x > RUNWAY.x0 - 30 && st.x < RUNWAY.x1 + 60
-      && Math.abs(st.y - RUNWAY.y) < RUNWAY.halfWid + 14;
+    const onStrip = (st.x > RUNWAY.x0 - 30 && st.x < RUNWAY.x1 + 60
+      && Math.abs(st.y - RUNWAY.y) < RUNWAY.halfWid + 14)
+      || (st.x > ALT_STRIP.x0 - 30 && st.x < ALT_STRIP.x1 + 60
+      && Math.abs(st.y - ALT_STRIP.y) < ALT_STRIP.halfWid + 14);
     const headingOk = st.hdg > 58 && st.hdg < 122;
     if (onStrip && headingOk && st.speed < 122 && st.vspeed > -6.5 - m.gear * 2) {
       const centre = 1 - Math.abs(st.y - RUNWAY.y) / (RUNWAY.halfWid + 14);
@@ -346,6 +357,7 @@ function render() {
   hits = [];
   if (st.screen === "campaign") { drawCampaign(ctx, st, hits); return; }
   if (st.screen === "result") { drawResult(ctx, st); return; }
+  if (st.screen === "hangar") { drawHangar(ctx, st, hits); return; }
   const cam = makeCamera(st);
   drawSky(ctx, st, cam);
   drawTerrain(ctx, st, cam);
@@ -355,7 +367,7 @@ function render() {
   for (const { r, i, p } of ringDraw) {
     // next hoop + the one after; threaded hoops only while still distant,
     // so a just-passed ring never balloons across the final approach
-    if (i === st.ringIdx || i === st.ringIdx + 1 || (r.done && p.depth > 700)) {
+    if (i === st.ringIdx || i === st.ringIdx + 1 || (r.done && p.depth > 700 && !st.decision)) {
       drawRing(ctx, cam, r, st, i === st.ringIdx);
     }
   }
@@ -387,8 +399,8 @@ function render() {
     }
     // over-the-shoulder framing: plane low-left, destination reads ahead;
     // on final approach it sits lower still so the strip owns the centre
-    if (st.decision) drawBiplane(ctx, 470, 600, 0.58, st.roll * 0.72 - 0.07, st.time, { damage: st.damage });
-    else drawBiplane(ctx, 510, 585, 0.62, st.roll * 0.72 - 0.07, st.time, { damage: st.damage });
+    if (st.decision) drawBiplane(ctx, 470, 600, 0.58, st.roll * 0.72 - 0.07, st.time, { damage: st.damage, borrowed: [...st.borrowed] });
+    else drawBiplane(ctx, 510, 585, 0.62, st.roll * 0.72 - 0.07, st.time, { damage: st.damage, borrowed: [...st.borrowed] });
   }
   drawHUD(ctx, st);
   if (st.decision) drawDecisionCard(ctx, st);
@@ -421,6 +433,25 @@ if (shot) setupShot(shot);
 else statusEl.textContent = "Dawn Courier campaign chart. Choose a sortie and press Enter to fly.";
 requestAnimationFrame(frame);
 
+function hangarChoice(action) {
+  if (!action) return;
+  if (action === "fix") {
+    const cost = Math.round(st.damage) * 4;
+    if (st.stamps >= cost && st.damage > 0) { st.stamps -= cost; st.damage = 0; sfx.fanfare(); }
+    else sfx.warn();
+  } else if (action === "skip") {
+    st.screen = "campaign"; st.rings = makeRings(st.sortie); sfx.click(); return;
+  } else {
+    const part = BORROWABLE.find((b) => b.id === action);
+    if (part && !st.borrowed.has(part.id)) {
+      st.borrowed.add(part.id);
+      if (part.id === "bwing") st.damage = 0; // his wing replaces the torn one
+      computeMods(); sfx.fanfare();
+    } else sfx.warn();
+  }
+  statusEl.textContent = `Hangar: tear ${Math.round(st.damage)}%, borrowed ${[...st.borrowed].join(", ") || "none"}, ${st.stamps} stamps.`;
+}
+
 // ---- input -------------------------------------------------------------------
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
@@ -439,8 +470,14 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (st.screen === "result") {
-    if (k === "enter" || k === "escape") { st.screen = "campaign"; st.rings = makeRings(st.sortie); }
+    if (k === "enter") st.screen = "hangar";
+    else if (k === "escape") { st.screen = "campaign"; st.rings = makeRings(st.sortie); }
     else if (k === "r") startSortie();
+    return;
+  }
+  if (st.screen === "hangar") {
+    hangarChoice(k === "1" ? "fix" : k === "2" ? "bwing" : k === "3" ? "bmotor"
+      : k === "4" ? "btail" : (k === "enter" || k === "escape") ? "skip" : "");
     return;
   }
   keys.add(k === " " ? "space" : k);
@@ -457,11 +494,11 @@ addEventListener("keydown", (e) => {
   else if (k === "r") startSortie();
   else if (k === "escape") { st.screen = "campaign"; st.rings = makeRings(st.sortie); }
   else if (st.decision && k === "1") {
-    st.decision = false; st.radio = "“Landing now. Tower has the strip clear.”"; sfx.click();
+    st.decision = false; st.banner = "LANDING TORN — MIND THE BIAS"; st.radio = "“Landing torn, crosswind and all. Tower has the strip clear.”"; sfx.click();
   } else if (st.decision && k === "2") {
     st.decision = false; st.goAround = true;
-    st.fuel = Math.max(0, st.fuel - 18); st.elapsed += 130;
-    st.radio = "“Going around — the train will not wait, courier.”"; sfx.click();
+    st.banner = "DIVERT — ÎLE BRUME STRIP, EASTBOUND";
+    st.radio = "“Diverting to Île Brume. The train leaves without us.”"; sfx.click();
   }
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase() === " " ? "space" : e.key.toLowerCase()));
@@ -484,6 +521,9 @@ canvas.addEventListener("pointerdown", (e) => {
         st.stamps -= r.cost; st.owned.add(r.id); computeMods(); sfx.fanfare();
       } else sfx.warn();
     } else if (hit.action === "fly") startSortie();
+  } else if (st.screen === "hangar") {
+    const hit = hits.find((h) => p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h);
+    if (hit) hangarChoice(hit.action);
   } else if (st.screen === "flight") {
     mouseSteer = { roll: 0, pitch: 0, x0: p.x, y0: p.y };
   }
